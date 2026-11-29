@@ -537,6 +537,7 @@ THIRD_PARTY_NOTICES.md              第三方授權
   - 使用者**沒有選**「單一影片分段同時下載」（yt-dlp `concurrent_fragment_downloads`）：一般 YouTube 影片走 https 直接下載（yt-dlp 的 HttpFD），
     分段下載只對 HLS / DASH 分段格式（直播錄影等）有效，加速效果很小。
   - 不建議外接 aria2c 多連線（需多附程式，且易被 YouTube 限速或要求驗證）。
+- **使用者決定不做（2026-11-29）**：blob 下載器與抖音下載。blob 網址只存在於瀏覽器分頁，需另做瀏覽器擴充功能；常用於刻意不提供下載的網站（DRM、簽名網址），與「不規避存取限制」衝突。抖音：yt-dlp 擷取器常失效且需 cookies、條款不允許第三方抓取、雲端環境無法測試；建議改用抖音 App 官方下載，再以「本機檔案轉 MP3」轉檔。不要再主動提議支援其他網站。
 - 依 `docs/WINDOWS_INTEGRATION_TESTS.md` 完整跑一次實機清單。
 - （已完成）`actions/upload-artifact` 升到 v6（Node.js 24），消除 Node.js 20 淘汰警告；checkout@v5、setup-python@v6 已是 Node.js 24。
 
