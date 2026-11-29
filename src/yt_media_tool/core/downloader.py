@@ -21,7 +21,8 @@ import tempfile
 import threading
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -116,10 +117,58 @@ class DownloadPreferences:
     """每個任務開始時讀取一次的下載偏好設定。"""
 
     embed_metadata: bool = False  # 寫入歌名、演出者並嵌入封面
-    rate_limit: int | None = None  # 每個任務的速度上限（bytes/s）；None 表示不限制
+    rate_limit: int | None = None  # 所有下載合計的速度上限（bytes/s）；None 表示不限制
     subtitles: bool = False  # MP4 一併下載字幕（.srt）
     # 自動整理歌名（檔名「演出者 - 歌名」，並寫入歌曲資訊）；MP4 只在標題中找得到演出者時整理
     clean_titles: bool = False
+
+
+class SharedRateLimit:
+    """所有下載合計的速度上限：平均分給「目前正在下載」的任務。
+
+    任務開始或結束時重新分配，只剩一個任務時它可以用到全部的上限。
+    yt-dlp 每下載一段就重新讀取 `params["ratelimit"]`，且 YoutubeDL 直接使用傳入的 dict，
+    所以改這個 dict 就能調整進行中任務的速度。
+    """
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._total: int | None = None
+        self._active: dict[int, dict[str, Any]] = {}
+
+    @contextmanager
+    def share(self, params: dict[str, Any], total: int | None) -> Iterator[None]:
+        with self._lock:
+            self._total = total or None  # 以最新開始的任務讀到的設定為準（設定變更後立即套用到所有任務）
+            self._active[id(params)] = params
+            self._redistribute()
+        try:
+            yield
+        finally:
+            with self._lock:
+                self._active.pop(id(params), None)
+                self._redistribute()
+
+    def set_total(self, total: int | None) -> None:
+        """設定變更時呼叫：正在下載的任務也立即套用新的上限。"""
+        with self._lock:
+            self._total = total or None
+            self._redistribute()
+
+    def current(self) -> int | None:
+        with self._lock:
+            return self._per_task()
+
+    def _per_task(self) -> int | None:
+        return max(1, self._total // max(1, len(self._active))) if self._total else None
+
+    def _redistribute(self) -> None:
+        per_task = self._per_task()
+        for params in self._active.values():
+            if per_task is None:
+                params.pop("ratelimit", None)
+            else:
+                params["ratelimit"] = per_task
 
 
 @dataclass(frozen=True)
@@ -266,6 +315,7 @@ class Downloader:
         self._probe = probe
         self._cookies_provider = cookies_provider or CookieConfig
         self._preferences_provider = preferences_provider or DownloadPreferences
+        self.rate_limit = SharedRateLimit()
 
     # ---- 共用設定 ----
     def _base_options(self, logger: _YdlLogger, tools: ToolInfo | None,
@@ -522,8 +572,6 @@ class Downloader:
         prefs = prefs or DownloadPreferences()
         embed_metadata = prefs.embed_metadata
         opts = self._base_options(logger, tools, cookie_options)
-        if prefs.rate_limit:
-            opts["ratelimit"] = prefs.rate_limit
         opts.update({
             "format": converter.format_selector(task.media_format, task.quality),
             # 縮圖也寫在暫存資料夾（media.jpg），嵌入後由 yt-dlp 刪除，殘留的會隨暫存資料夾清除
@@ -544,7 +592,7 @@ class Downloader:
                 None, [(start, end if end is not None else float("inf"))])
             opts["force_keyframes_at_cuts"] = False  # 不重新編碼影片，速度快；MP4 開頭可能提早到前一個關鍵影格
 
-        with self._ydl_factory(opts) as ydl:
+        with self.rate_limit.share(opts, prefs.rate_limit), self._ydl_factory(opts) as ydl:
             result = ydl.process_ie_result(info, download=True)
         token.raise_if_cancelled()
 

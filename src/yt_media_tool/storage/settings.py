@@ -87,11 +87,9 @@ class AppSettings:
         return s
 
     def download_preferences(self) -> DownloadPreferences:
-        # 速度上限是全部任務合計：平均分給同時下載的任務（yt-dlp 的 ratelimit 以單一任務計算）
-        per_task = None
-        if self.rate_limit_mbps:
-            per_task = int(self.rate_limit_mbps * 1024 * 1024 / max(1, self.max_concurrent))
-        return DownloadPreferences(self.embed_metadata, per_task, self.download_subtitles, self.clean_titles)
+        # 速度上限是全部任務合計；由 Downloader.rate_limit 平均分給正在下載的任務
+        total = int(self.rate_limit_mbps * 1024 * 1024) if self.rate_limit_mbps else None
+        return DownloadPreferences(self.embed_metadata, total, self.download_subtitles, self.clean_titles)
 
     def cookie_config(self) -> CookieConfig:
         return CookieConfig(self.cookies_source, self.cookies_file)

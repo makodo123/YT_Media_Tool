@@ -41,6 +41,8 @@ class AppContext:
         self.settings = self.settings_store.save(new_settings)
         self.queue.set_max_concurrent(self.settings.max_concurrent)
         self.queue.keep_history = self.settings.keep_history
+        if hasattr(self.downloader, "rate_limit"):  # 測試用的假下載器沒有速度上限
+            self.downloader.rate_limit.set_total(self.settings.download_preferences().rate_limit)
         if self.settings.ffmpeg_dir != old_ffmpeg:
             self.refresh_tools()
         return self.settings

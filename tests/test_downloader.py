@@ -282,11 +282,46 @@ def test_rate_limit_is_shared_by_concurrent_tasks():
     from yt_media_tool.storage.settings import AppSettings
 
     assert AppSettings(rate_limit_mbps=0).download_preferences().rate_limit is None
-    assert AppSettings(rate_limit_mbps=3, max_concurrent=3).download_preferences().rate_limit == 1024 * 1024
+    # 設定傳的是合計上限，由 Downloader 依實際正在下載的任務數平均分配
+    assert AppSettings(rate_limit_mbps=3, max_concurrent=3).download_preferences().rate_limit == 3 * 1024 * 1024
     assert AppSettings(rate_limit_mbps=-5).validated().rate_limit_mbps == 0
     assert AppSettings(rate_limit_mbps="abc").validated().rate_limit_mbps == 0  # type: ignore[arg-type]
     prefs = AppSettings(embed_metadata=False, download_subtitles=True).download_preferences()
     assert (prefs.embed_metadata, prefs.subtitles) == (False, True)
+
+
+def test_shared_rate_limit_follows_running_tasks():
+    from yt_media_tool.core.downloader import SharedRateLimit
+
+    limit = SharedRateLimit()
+    first, second, third = {}, {}, {}
+    with limit.share(first, 6000):
+        assert first["ratelimit"] == 6000  # 只有一個任務：可用到全部上限
+        with limit.share(second, 6000):
+            assert first["ratelimit"] == second["ratelimit"] == 3000
+            with limit.share(third, 6000):
+                assert {first["ratelimit"], second["ratelimit"], third["ratelimit"]} == {2000}
+            assert first["ratelimit"] == second["ratelimit"] == 3000  # 有任務結束：其餘任務分回去
+        assert first["ratelimit"] == 6000
+        limit.set_total(1000)  # 在設定中改了上限：正在下載的任務立即套用
+        assert first["ratelimit"] == 1000
+        with limit.share(second, None):  # 設定改成不限制：進行中的任務也一併解除
+            assert "ratelimit" not in first and "ratelimit" not in second
+    assert limit.current() is None
+
+
+def test_running_download_speeds_up_when_others_finish(tmp_path):
+    from yt_media_tool.core.downloader import DownloadPreferences
+
+    captured = []
+    d = Downloader(tools_provider=lambda: TOOLS, js_runtime_provider=lambda: JsRuntimeInfo(),
+                   ydl_factory=FakeYDL.factory(INFO, lambda ydl: captured.append(dict(ydl.params))), probe=fake_probe,
+                   preferences_provider=lambda: DownloadPreferences(rate_limit=4000))
+    other = {}
+    with d.rate_limit.share(other, 4000):  # 另一個任務正在下載
+        d.download(make_task(tmp_path), CancelToken(), lambda u: None)
+        assert other["ratelimit"] == 4000  # 這個任務結束後，另一個任務拿回全部上限
+    assert captured[0]["ratelimit"] == 2000
 
 
 def test_clip_passes_download_ranges_and_names_file(tmp_path):

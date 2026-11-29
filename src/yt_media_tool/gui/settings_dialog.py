@@ -98,7 +98,8 @@ class SettingsDialog(QDialog):
         self.auto_paste.setToolTip("在瀏覽器複製網址後切回本程式，網址會自動放進輸入框（不會自動開始下載）。")
         self.auto_paste.setChecked(settings.auto_paste_clipboard)
         self.rate_limit.setToolTip("所有下載合計的速度上限，避免下載時佔滿網路、影響看影片或開會。\n"
-                                   "0 表示不限制。變更後對下一個開始的任務生效。")
+                                   "0 表示不限制。只有一部在下載時可用到全部上限，多部同時下載時平均分配；\n"
+                                   "按「儲存」後立即生效。")
         self.default_format = QComboBox()
         self.default_format.addItem("MP4 影片", MediaFormat.MP4.value)
         self.default_format.addItem("MP3 音訊", MediaFormat.MP3.value)
@@ -119,7 +120,8 @@ class SettingsDialog(QDialog):
         self.keep_history = QCheckBox("保留下載歷史紀錄")
         self.keep_history.setChecked(settings.keep_history)
         self.embed_metadata = QCheckBox("寫入歌名、演出者與封面（以影片縮圖作為封面）")
-        self.embed_metadata.setToolTip("在 MP3 / MP4 檔案中寫入標題、演出者（頻道名稱）等資訊並嵌入封面，\n"
+        self.embed_metadata.setToolTip("在 MP3 / MP4 檔案中寫入歌名、演出者等資訊並嵌入封面\n"
+                                       "（演出者優先用 YouTube 的歌曲資訊，沒有時用頻道名稱），\n"
                                        "音樂播放器與手機會顯示歌名和封面。")
         self.embed_metadata.setChecked(settings.embed_metadata)
         self.clean_titles = QCheckBox("自動整理歌名（例如「周杰倫 - 晴天」，去掉「Official MV」等字樣）")

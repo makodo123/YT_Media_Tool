@@ -1,6 +1,6 @@
 # YT Media Tool 交接文件
 
-> 更新時間：2026-11-26（v2.11.0 正式版已發布，目前沒有進行中的開發）｜儲存庫：https://github.com/makodo123/YT_Media_Tool （分支 `main`，最新 commit 見 `git log`）
+> 更新時間：2026-11-26（v2.11.1 速度上限修正已推送，等待 CI 與發布 v2.11.1-beta.1）｜儲存庫：https://github.com/makodo123/YT_Media_Tool （分支 `main`，最新 commit 見 `git log`）
 > 使用者以**繁體中文**溝通，請全程使用繁體中文回覆，說明技術選項時用淺白比喻（使用者偏好見附錄 A）。
 
 本文件分五大項：**1. 任務目標**、**2. 已完成的內容與修改的檔案**、**3. 關鍵決定與原因**、
@@ -117,6 +117,17 @@ v2.8.1 改善自動更新的使用體驗：GitHub 查詢額度用完時改用網
 **使用者決定保留所有 beta 版本，不刪除**。
 
 ### 2.3 各版改了什麼、改了哪些檔（新 → 舊）
+
+**v2.11.1**（使用者：「以使用者角度檢查文字與功能」第八次）
+
+| 項目 | 修改的檔案與重點 |
+|---|---|
+| 速度上限分配錯誤 | 原本 `AppSettings.download_preferences()` 以「合計上限 ÷ 同時下載數量設定」算出固定的每任務上限：上限 5 MB/s、同時 5 部時，只剩一部在下載也只有 1 MB/s（v2.11.0 把上限提高到 5 後更明顯）。新增 `downloader.SharedRateLimit`：依**正在下載**的任務數平均分配，任務開始 / 結束時重新分配。原理：yt-dlp 的 `slow_down()` 每段都重新讀 `params["ratelimit"]`，且 `YoutubeDL.params` 就是傳入的 dict（`YoutubeDL.__init__` 直接 `self.params = params`），所以改 dict 即可調整進行中的任務。`DownloadPreferences.rate_limit` 改為合計值 |
+| 設定變更立即生效 | `AppContext.apply_settings()` 呼叫 `downloader.rate_limit.set_total()`，正在下載的任務也套用新上限；設定提示文字同步更新 |
+| 演出者說明 | 「寫入歌名、演出者與封面」的提示原本寫「演出者（頻道名稱）」，實際優先用 YouTube 歌曲資訊 / 整理後的演出者 → 改正 |
+| 測試與文件 | test_downloader（分配、任務結束後加速、設定變更、不限制）；README 速度上限列、RELEASE_NOTES、WINDOWS_INTEGRATION_TESTS C19 / C19b |
+
+- 注意：「只下載片段」由 FFmpeg 下載，yt-dlp 的 ratelimit 對它本來就無效（未變更）。
 
 **v2.11.0**（使用者從功能建議中選「更多同時下載」，再選「A：上限改成 5」；不做分段同時下載）
 
@@ -519,7 +530,8 @@ THIRD_PARTY_NOTICES.md              第三方授權
 - `v2.9.3-beta.1`（58a02d7）使用者實測無誤（含新 FFmpeg），已以 `v2.9.3` 發布正式版（進度顯示修正＋新的 FFmpeg 建置＋upload-artifact v6）。
 - `v2.10.0-beta.3`（f161f6c）使用者實測無誤（實際接上 AI 助理，含自動下載頻道），已以 `v2.10.0` 發布正式版（AI 助理＋一鍵加入 Claude Desktop / Codex＋自動下載頻道白名單；beta.1、beta.2 未實測，由 beta.3 取代）。
 - `v2.10.1` 已於 2026-11-26 發布為正式版（Latest），sha256 已核對，使用者安裝後確認無誤。
-- `v2.11.0-beta.1`（0c5bc64）使用者安裝後實測無誤，已以 `v2.11.0` 發布正式版（Latest，sha256 已核對）。目前沒有進行中的開發。
+- `v2.11.0-beta.1`（0c5bc64）使用者安裝後實測無誤，已以 `v2.11.0` 發布正式版（Latest，sha256 已核對）。
+- **進行中：v2.11.1（速度上限依正在下載的任務分配）已推送，等 Windows CI 通過後請使用者以 tag `v2.11.1-beta.1` 發布**；實測無誤後再發 `v2.11.1`。
 - v2.9.0 正式版已發布，使用者實測下載無誤（beta.1 與正式版皆是）。
 - v2.8.2 正式版已發布，使用者實測下載無誤（beta.1 與正式版皆是）。
 - v2.8.1 正式版已發布，使用者從 v2.8.0 **自動更新**到 v2.8.1 成功，實測無誤。
