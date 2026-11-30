@@ -56,8 +56,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           # 已發布過同一個標籤（例如 Run workflow 按了兩次）：之後的步驟全部略過，本次以成功結束
-          gh release view $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY --json tagName *> $null
-          if ($LASTEXITCODE -eq 0) {
+          $draft = gh release view $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY --json isDraft --jq .isDraft 2>$null
+          $found = $LASTEXITCODE -eq 0
+          if ($found -and $draft -eq "true" -and -not $env:RELEASE_TAG.Contains("-")) {
+            # 正式版不會是草稿：這是上次建立到一半失敗留下的（例如上傳檔案時中斷），刪除後重新發布
+            Write-Output "::warning title=刪除未完成的草稿::$($env:RELEASE_TAG) 有上次未完成的草稿，刪除後重新發布"
+            gh release delete $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY --yes
+            $found = $false
+          }
+          if ($found) {
             Write-Output "::notice title=已發布，略過::$($env:RELEASE_TAG) 已經發布過，本次不重新打包或發布：https://github.com/$($env:GITHUB_REPOSITORY)/releases/tag/$($env:RELEASE_TAG)"
             "RELEASE_EXISTS=true" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           }
@@ -143,12 +150,23 @@ jobs:
           }
           $notes = "## 下載`n`n- **安裝版（建議）**：下載 ``YT_Media_Tool-*-win64-setup.exe`` 並執行，會建立開始功能表與桌面捷徑，可從「設定 → 應用程式」解除安裝。`n- **免安裝版**：下載 ``YT_Media_Tool-*-win64.zip``，解壓縮後執行 ``YT_Media_Tool\YT_Media_Tool.exe``。`n`n" + $notes
           Set-Content -Path release_notes.md -Value $notes -Encoding UTF8
-          gh release view $tag --json tagName *> $null
-          if ($LASTEXITCODE -eq 0) {  # 打包期間另一次執行已發布（例如同時按了兩次）
-            Write-Output "::notice title=已發布，略過::$tag 已經發布過，本次不重新發布"
-            exit 0
+          $draft = gh release view $tag --json isDraft --jq .isDraft 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            if ($draft -eq "true" -and -not $tag.Contains("-")) {
+              gh release delete $tag --yes  # 上次建立到一半失敗留下的正式版草稿
+            } else {  # 打包期間另一次執行已發布（例如同時按了兩次）
+              Write-Output "::notice title=已發布，略過::$tag 已經發布過，本次不重新發布"
+              exit 0
+            }
           }
-          gh release create $tag @files --title "YT Media Tool $tag" --notes-file release_notes.md --target $env:GITHUB_SHA @extra
+          $output = gh release create $tag @files --title "YT Media Tool $tag" --notes-file release_notes.md --target $env:GITHUB_SHA @extra 2>&1
+          $code = $LASTEXITCODE
+          $output | Write-Output
+          if ($code -ne 0) {
+            # 錯誤訊息寫成註記：不登入也能在執行頁面看到原因
+            Write-Output "::error title=建立 Release 失敗::$((($output | Out-String).Trim() -replace '\r?\n', ' ｜ '))"
+            exit $code
+          }
 
       - name: 隱藏已被正式版取代的預先發行版本
         # 正式版發布後，把版本號不超過它的 beta 改成「草稿」：Releases 頁面只顯示正式版；

@@ -38,6 +38,16 @@ def test_official_release_hides_superseded_betas():
     assert "-gt $official" in step  # 比正式版新的 beta 不隱藏
 
 
+def test_release_recovers_from_half_created_release():
+    """建立 Release 中途失敗會留下草稿：正式版的草稿刪除後重新發布；beta 的草稿是刻意隱藏的，視為已發布。"""
+    workflow = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+    check = workflow.split("- name: 檢查是否已發布", 1)[1].split("\n      - name:", 1)[0]
+    create = workflow.split("- name: 建立 GitHub Release", 1)[1].split("\n      - name:", 1)[0]
+    for step in (check, create):
+        assert "--json isDraft" in step and "gh release delete" in step and 'Contains("-")' in step
+    assert "::error title=建立 Release 失敗::" in create
+
+
 def test_installer_names_match_code():
     assert re.search(r"^AppMutex=(.+)$", ISS, re.M).group(1).strip() == APP_MUTEX_NAME
     assert re.search(r"^SetupMutex=(.+)$", ISS, re.M).group(1).strip() == SETUP_MUTEX_NAME
