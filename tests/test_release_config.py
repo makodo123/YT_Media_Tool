@@ -28,6 +28,16 @@ def test_release_notes_describe_current_version():
     assert first and first.group(1) == __version__, "請在 RELEASE_NOTES.md「最近更新」最上面加上這一版的說明"
 
 
+def test_official_release_hides_superseded_betas():
+    """正式版發布後，舊的 beta 改成草稿（不是刪除）；beta 本身發布時不執行，也不受「已發布，略過」影響。"""
+    workflow = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+    step = workflow.split("- name: 隱藏已被正式版取代的預先發行版本", 1)[1].split("\n      - name:", 1)[0]
+    assert "if: ${{ !contains(env.RELEASE_TAG, '-') }}" in step and "RELEASE_EXISTS" not in step
+    assert "continue-on-error: true" in step  # 隱藏失敗不影響已完成的發布
+    assert "-F draft=true" in step and "DELETE" not in step.upper().replace("DELETED", "")
+    assert "-gt $official" in step  # 比正式版新的 beta 不隱藏
+
+
 def test_installer_names_match_code():
     assert re.search(r"^AppMutex=(.+)$", ISS, re.M).group(1).strip() == APP_MUTEX_NAME
     assert re.search(r"^SetupMutex=(.+)$", ISS, re.M).group(1).strip() == SETUP_MUTEX_NAME

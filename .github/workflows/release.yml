@@ -5,7 +5,8 @@ name: Release
 #   2. 推送版本標籤：git tag v2.0.0 && git push origin v2.0.0
 #   3. 推送 release/<標籤> 分支：git push origin HEAD:release/v2.0.0
 # 流程：Windows 上執行完整測試 → 打包隨附 FFmpeg 與 Deno 的 EXE → 實際啟動檢查 → 建立並測試安裝程式 → 建立 GitHub Release
-#（標籤不存在時由 GitHub 於本次 commit 建立）。標籤含「-」（例如 -beta.1）時發佈為「預先發行版本」。
+#（標籤不存在時由 GitHub 於本次 commit 建立）。標籤含「-」（例如 -beta.1）時發佈為「預先發行版本」；
+# 發布正式版時，版本號不超過它的預先發行版本會改成草稿（隱藏）。
 on:
   push:
     tags: ["v*"]
@@ -148,3 +149,30 @@ jobs:
             exit 0
           }
           gh release create $tag @files --title "YT Media Tool $tag" --notes-file release_notes.md --target $env:GITHUB_SHA @extra
+
+      - name: 隱藏已被正式版取代的預先發行版本
+        # 正式版發布後，把版本號不超過它的 beta 改成「草稿」：Releases 頁面只顯示正式版；
+        # 檔案仍保留，只有維護者登入後看得到，需要時可在網頁上改回公開。
+        # 已發布過的正式版標籤再執行一次（前面的步驟全部略過）也會執行，可用來補隱藏舊的 beta。
+        # 比正式版新的 beta（例如發布 v2.11.2 時正在測試的 v2.12.0-beta.1）不會被隱藏。
+        if: ${{ !contains(env.RELEASE_TAG, '-') }}
+        continue-on-error: true
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $official = [version]($env:RELEASE_TAG.Substring(1))
+          $lines = gh api "repos/$($env:GITHUB_REPOSITORY)/releases?per_page=100" --paginate `
+            --jq '.[] | select(.prerelease and (.draft | not)) | [.id, .tag_name] | @tsv'
+          if ($LASTEXITCODE -ne 0) { Write-Output "::warning::無法讀取 Release 清單，略過隱藏舊的預先發行版本"; exit 0 }
+          $hidden = @()
+          foreach ($line in @($lines)) {
+            if (-not $line) { continue }
+            $id, $tag = $line -split "`t", 2
+            if ($tag -notmatch '^v(\d+\.\d+\.\d+)-') { continue }
+            if ([version]$Matches[1] -gt $official) { continue }
+            gh api -X PATCH "repos/$($env:GITHUB_REPOSITORY)/releases/$id" -F draft=true --silent
+            if ($LASTEXITCODE -eq 0) { $hidden += $tag } else { Write-Output "::warning::無法隱藏 $tag" }
+          }
+          if ($hidden.Count) { Write-Output "::notice title=已隱藏預先發行版本::$($hidden -join '、')" }
+          else { Write-Output "沒有需要隱藏的預先發行版本" }
