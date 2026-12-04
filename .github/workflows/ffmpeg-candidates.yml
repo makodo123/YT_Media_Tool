@@ -33,14 +33,15 @@ jobs:
             }
           }
 
-          # BtbN：最新一個有日期標記的 autobuild release 中，最新穩定分支（nX.Y）的 win64 建置
-          $releases = gh api "repos/BtbN/FFmpeg-Builds/releases?per_page=10" | ConvertFrom-Json
+          # FFmpeg-Builds（原 BtbN/FFmpeg-Builds）：最新一個有日期標記的 autobuild release 中，最新穩定分支（nX.Y）的 win64 建置
+          # 每日建置約兩週後會被建置者刪除，選定後由 ffmpeg-mirror.yml 保存副本
+          $releases = gh api "repos/FFmpeg-Builds/FFmpeg-Builds/releases?per_page=10" | ConvertFrom-Json
           $release = $releases | Where-Object { $_.tag_name -like 'autobuild-*' } | Select-Object -First 1
           $win = $release.assets | Where-Object { $_.name -match '^ffmpeg-n(\d+\.\d+).*-win64-(gpl|lgpl)(-shared)?-\d+\.\d+\.zip$' }
           $newest = ($win | ForEach-Object { [version]([regex]::Match($_.name, '^ffmpeg-n(\d+\.\d+)').Groups[1].Value) } |
                      Sort-Object -Descending | Select-Object -First 1).ToString()
           foreach ($a in $win | Where-Object { $_.name -like "ffmpeg-n$newest*" }) {
-            $candidates += [pscustomobject]@{ source = "BtbN/FFmpeg-Builds@$($release.tag_name)"; asset = $a }
+            $candidates += [pscustomobject]@{ source = "FFmpeg-Builds/FFmpeg-Builds@$($release.tag_name)"; asset = $a }
           }
           # 建置者公布的檢查碼（更新 manifest 時與 GitHub digest、實際下載檔三方交叉驗證用）
           $sumAsset = $release.assets | Where-Object { $_.name -eq 'checksums.sha256' } | Select-Object -First 1
@@ -52,7 +53,7 @@ jobs:
               $parts = $l.Trim() -split '\s+'
               if ($parts.Count -ge 2) { $publishedSums[$parts[-1].TrimStart('*')] = $parts[0].ToLower() }
             }
-            Write-Output "::notice title=BtbN checksums::$($sumAsset.browser_download_url)"
+            Write-Output "::notice title=FFmpeg-Builds checksums::$($sumAsset.browser_download_url)"
           }
 
           $summary = @()
