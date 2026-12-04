@@ -1,6 +1,6 @@
 # YT Media Tool 交接文件
 
-> 更新時間：2026-11-26（v2.11.1 正式版已發布、舊 beta 已隱藏，目前沒有進行中的開發）｜儲存庫：https://github.com/makodo123/YT_Media_Tool （分支 `main`，最新 commit 見 `git log`）
+> 更新時間：2026-12-04（v2.11.2 直播與安全性修正已推送，等待 CI 與發布 v2.11.2-beta.1）｜儲存庫：https://github.com/makodo123/YT_Media_Tool （分支 `main`，最新 commit 見 `git log`）
 > 使用者以**繁體中文**溝通，請全程使用繁體中文回覆，說明技術選項時用淺白比喻（使用者偏好見附錄 A）。
 
 本文件分五大項：**1. 任務目標**、**2. 已完成的內容與修改的檔案**、**3. 關鍵決定與原因**、
@@ -122,6 +122,17 @@ v2.8.1 改善自動更新的使用體驗：GitHub 查詢額度用完時改用網
 **使用者決定保留所有 beta 版本，不刪除**；2026-11-30 起改為**正式版發布後自動改成草稿（隱藏）**：`release.yml` 的「隱藏已被正式版取代的預先發行版本」步驟，把版本號不超過正式版的 beta 以 `PATCH draft=true` 改成草稿（檔案保留、只有維護者看得到；比正式版新的 beta 不動；失敗不影響發布）。對已發布的正式版標籤再按一次 Run workflow（例如 `v2.11.1`）會略過打包、只執行隱藏，可用來補隱藏舊的 beta。
 
 ### 2.3 各版改了什麼、改了哪些檔（新 → 舊）
+
+**v2.11.2**（使用者：「以使用者角度檢查文字與功能及漏洞」第九次）
+
+| 項目 | 修改的檔案與重點 |
+|---|---|
+| 進行中的直播會無止盡下載 | 原本貼上正在直播的網址（例如 24 小時音樂直播）會一直下載到直播結束，進度無法估計、檔案可能塞滿磁碟。`core/downloader.py` 取得影片資訊後：`is_live` 或 `live_status == "is_live"` → `UserFacingError(LIVE_NOW_MESSAGE)`；`post_live`（剛結束、存檔處理中）→ `LIVE_PROCESSING_MESSAGE`（請稍後重試）。`core/errors.py` 新增 `UserFacingError`（`explain_error` 直接顯示訊息，不加「下載失敗：」） |
+| 執行檔搜尋會先找目前資料夾（Binary planting） | Python 3.12 的 `shutil.which` 在 Windows 預設先找目前資料夾；免安裝版從「下載」資料夾執行、且隨附的 FFmpeg / Deno 不存在時，可能用到同資料夾中不明來源的 ffmpeg.exe / deno.exe。`paths.harden_executable_search()` 設定 `NoDefaultCurrentDirectoryInExePath=1`，在 `app.main()` 最前面呼叫（視窗與 `--mcp` 都適用） |
+| Windows 保留裝置名稱 | `sanitize_filename` 補上 `CONIN$`、`CONOUT$`、`COM¹²³`、`LPT¹²³`，並忽略點號前的空白（「CON .mp3」也是 CON） |
+| 說明文字 | 速度上限提示與 README 註明「只下載片段」由 FFmpeg 下載、不受速度上限限制；README 已知限制加上直播；`mcp_server` 模組說明的設定位置與白名單例外改正 |
+| 檢查過、沒有問題的部分 | 網址檢查（`user@evil.com`、`youtube.com.evil.com`、`javascript:`、`file:` 都拒絕，下載一律用正規化網址）；SQL 全部參數化（動態欄位 / 表名來自程式內常數）；MCP（唯讀資料庫、參數白名單、單行 1 MB 上限、收件檔 256 KB 上限）；自動更新（只連 GitHub、雙重檢查碼、安裝前再核對）；外部程式一律參數清單不經 shell；yt-dlp 以無權限的 Deno 沙箱執行 YouTube 的 JS（`--no-remote`、無 `--allow-*`），且未啟用 remote_components；m3u8 內容與檔名已過濾換行與控制字元 |
+| 測試與文件 | test_downloader（直播 / 直播剛結束：不下載、不留暫存、訊息不加前綴）、test_paths（保留名稱、執行檔搜尋）；README、RELEASE_NOTES、WINDOWS_INTEGRATION_TESTS C11b |
 
 **v2.11.1**（使用者：「以使用者角度檢查文字與功能」第八次）
 
@@ -536,7 +547,8 @@ THIRD_PARTY_NOTICES.md              第三方授權
 - `v2.10.0-beta.3`（f161f6c）使用者實測無誤（實際接上 AI 助理，含自動下載頻道），已以 `v2.10.0` 發布正式版（AI 助理＋一鍵加入 Claude Desktop / Codex＋自動下載頻道白名單；beta.1、beta.2 未實測，由 beta.3 取代）。
 - `v2.10.1` 已於 2026-11-26 發布為正式版（Latest），sha256 已核對，使用者安裝後確認無誤。
 - `v2.11.0-beta.1`（0c5bc64）使用者安裝後實測無誤，已以 `v2.11.0` 發布正式版（Latest，sha256 已核對）。
-- `v2.11.1-beta.1` 使用者實測無誤，已以 `v2.11.1` 發布正式版（Latest，sha256 已核對）。第一次發布失敗在「建立 GitHub Release」（原因看不到：日誌需登入，註記只有 exit code 1；tag 也沒有建立）；已修改 release.yml（正式版留下的未完成草稿先刪除再發布、`gh release create` 失敗時把錯誤寫成註記），重跑成功。目前沒有進行中的開發。
+- `v2.11.1-beta.1` 使用者實測無誤，已以 `v2.11.1` 發布正式版（Latest，sha256 已核對）。第一次發布失敗在「建立 GitHub Release」（原因看不到：日誌需登入，註記只有 exit code 1；tag 也沒有建立）；已修改 release.yml（正式版留下的未完成草稿先刪除再發布、`gh release create` 失敗時把錯誤寫成註記），重跑成功。
+- **進行中：v2.11.2（直播不下載、執行檔搜尋強化、保留檔名）已推送，等 Windows CI 通過後請使用者以 tag `v2.11.2-beta.1` 發布**；實測無誤後再發 `v2.11.2`。
 - v2.9.0 正式版已發布，使用者實測下載無誤（beta.1 與正式版皆是）。
 - v2.8.2 正式版已發布，使用者實測下載無誤（beta.1 與正式版皆是）。
 - v2.8.1 正式版已發布，使用者從 v2.8.0 **自動更新**到 v2.8.1 成功，實測無誤。

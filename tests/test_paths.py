@@ -12,12 +12,23 @@ from yt_media_tool.utils.paths import FileNameReserver, sanitize_filename
     ("結尾的點...", "結尾的點"),
     ("CON", "_CON"),
     ("com1.backup", "_com1.backup"),
+    ("CON .live", "_CON .live"),  # Windows 忽略點號前的空白，仍是裝置名稱
+    ("COM¹", "_COM¹"),
+    ("conin$", "_conin$"),
+    ("CONCERT", "CONCERT"),
     ("", "untitled"),
     ("...", "untitled"),
     ("tab\there\x00", "tab_here_"),
 ])
 def test_sanitize_filename(raw, expected):
     assert sanitize_filename(raw) == expected
+
+
+def test_executable_search_skips_current_folder_on_windows(monkeypatch):
+    monkeypatch.setenv("NoDefaultCurrentDirectoryInExePath", "0")
+    monkeypatch.setattr(paths.sys, "platform", "win32")
+    paths.harden_executable_search()
+    assert paths.os.environ["NoDefaultCurrentDirectoryInExePath"] == "1"
 
 
 def test_sanitize_filename_limits_length():

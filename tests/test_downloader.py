@@ -40,6 +40,22 @@ def make_task(out: Path, fmt=MediaFormat.MP4, quality="1080", task_id=7):
                         output_dir=str(out), id=task_id)
 
 
+@pytest.mark.parametrize("live,message", [
+    ({"is_live": True, "live_status": "is_live"}, "正在進行中的直播"),
+    ({"live_status": "post_live"}, "還在處理存檔"),
+])
+def test_live_streams_are_not_downloaded(tmp_path, live, message):
+    """直播會一直下載到結束（數小時、檔案極大）：不開始下載，並說明原因；不留下暫存檔。"""
+    from yt_media_tool.core.errors import UserFacingError, explain_error
+
+    started = []
+    d = make_downloader(info={**INFO, **live}, on_download=lambda ydl: started.append(ydl))
+    with pytest.raises(UserFacingError) as caught:
+        d.download(make_task(tmp_path), CancelToken(), lambda u: None)
+    assert message in explain_error(caught.value) and not explain_error(caught.value).startswith("下載失敗")
+    assert started == [] and not (tmp_path / TEMP_ROOT_NAME).exists()
+
+
 def test_successful_download_reports_stages_and_cleans_temp(tmp_path):
     updates = []
     result = make_downloader().download(make_task(tmp_path), CancelToken(), updates.append)

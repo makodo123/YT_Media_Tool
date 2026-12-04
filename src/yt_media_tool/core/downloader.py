@@ -33,7 +33,9 @@ from yt_dlp.utils import DownloadCancelled as _YtdlpDownloadCancelled
 from yt_media_tool.core import converter
 from yt_media_tool.core.converter import JsRuntimeInfo, MediaInfo, ToolInfo
 from yt_media_tool.core.cookies import CookieConfig, ydl_cookie_options
-from yt_media_tool.core.errors import DownloadCancelledError, InsufficientDiskSpaceError
+from yt_media_tool.core.errors import (
+    LIVE_NOW_MESSAGE, LIVE_PROCESSING_MESSAGE, DownloadCancelledError, InsufficientDiskSpaceError, UserFacingError,
+)
 from yt_media_tool.core.task_models import DownloadTask, MediaFormat, TaskStatus, clip_text, format_clock
 from yt_media_tool.core.title_cleanup import clean_title
 from yt_media_tool.utils import paths
@@ -440,6 +442,11 @@ class Downloader:
                 raise RuntimeError("無法取得影片資訊")
             if info.get("_type") == "playlist":
                 raise RuntimeError("此任務為播放清單，請重新貼上播放清單網址加入佇列")
+            # 進行中的直播會一直下載到直播結束（可能數小時、檔案極大，進度也無法估計）：不下載
+            if info.get("is_live") or info.get("live_status") == "is_live":
+                raise UserFacingError(LIVE_NOW_MESSAGE)
+            if info.get("live_status") == "post_live":
+                raise UserFacingError(LIVE_PROCESSING_MESSAGE)
 
             title = str(info.get("title") or info.get("id") or "untitled")
             file_stem = title

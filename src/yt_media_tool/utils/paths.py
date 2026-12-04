@@ -18,15 +18,25 @@ from yt_media_tool import APP_ID
 # Windows 不允許的檔名字元與保留名稱
 _INVALID_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f\x7f]')
 _RESERVED_NAMES = {
-    "CON", "PRN", "AUX", "NUL",
-    *(f"COM{i}" for i in range(1, 10)),
-    *(f"LPT{i}" for i in range(1, 10)),
+    "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$",
+    *(f"COM{i}" for i in (*range(1, 10), "¹", "²", "³")),
+    *(f"LPT{i}" for i in (*range(1, 10), "¹", "²", "³")),
 }
 MAX_STEM_LENGTH = 150
 
 
 def is_windows() -> bool:
     return sys.platform.startswith("win")
+
+
+def harden_executable_search() -> None:
+    """Windows 尋找執行檔（shutil.which、CreateProcess）時預設會先找「目前資料夾」。
+
+    免安裝版從「下載」資料夾執行時，目前資料夾可能有不明來源的 ffmpeg.exe / deno.exe；
+    設定這個環境變數後只搜尋 PATH（隨附版本與設定中指定的位置不受影響）。
+    """
+    if is_windows():
+        os.environ["NoDefaultCurrentDirectoryInExePath"] = "1"
 
 
 def is_frozen() -> bool:
@@ -145,7 +155,8 @@ def sanitize_filename(name: str, max_length: int = MAX_STEM_LENGTH) -> str:
         cleaned = cleaned[:max_length].rstrip(". ")
     if not cleaned:
         cleaned = "untitled"
-    if cleaned.split(".")[0].upper() in _RESERVED_NAMES:
+    # Windows 比對裝置名稱時會忽略點號前的空白（例如「CON .mp3」也是 CON）
+    if cleaned.split(".")[0].rstrip(" ").upper() in _RESERVED_NAMES:
         cleaned = f"_{cleaned}"
     return cleaned
 

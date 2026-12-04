@@ -99,7 +99,7 @@ class SettingsDialog(QDialog):
         self.auto_paste.setChecked(settings.auto_paste_clipboard)
         self.rate_limit.setToolTip("所有下載合計的速度上限，避免下載時佔滿網路、影響看影片或開會。\n"
                                    "0 表示不限制。只有一部在下載時可用到全部上限，多部同時下載時平均分配；\n"
-                                   "按「儲存」後立即生效。")
+                                   "按「儲存」後立即生效。「只下載片段」由 FFmpeg 下載，不受此限制。")
         self.default_format = QComboBox()
         self.default_format.addItem("MP4 影片", MediaFormat.MP4.value)
         self.default_format.addItem("MP3 音訊", MediaFormat.MP3.value)

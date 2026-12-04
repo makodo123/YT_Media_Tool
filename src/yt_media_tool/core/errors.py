@@ -17,6 +17,15 @@ class DownloadCancelledError(Exception):
         super().__init__("下載已取消" if reason == "user" else "程式關閉，下載已中斷")
 
 
+class UserFacingError(Exception):
+    """訊息本身就是給使用者看的完整說明（不加「下載失敗：」等前綴）。"""
+
+
+LIVE_NOW_MESSAGE = ("這是正在進行中的直播，無法下載（會一直下載到直播結束，檔案也可能非常大）。"
+                    "請等直播結束、頻道提供存檔後再試。")
+LIVE_PROCESSING_MESSAGE = "直播剛結束，YouTube 還在處理存檔，暫時無法完整下載。請稍後（通常幾小時內）再按「重試」。"
+
+
 class InsufficientDiskSpaceError(OSError):
     def __init__(self, needed: int, free: int, directory: str) -> None:
         self.needed, self.free, self.directory = needed, free, directory
@@ -95,7 +104,7 @@ def explain_error(exc: BaseException) -> str:
     """回傳適合顯示給使用者的錯誤說明，並附上原始訊息以利排查。"""
     if isinstance(exc, DownloadCancelledError):
         return str(exc)
-    if isinstance(exc, (FFmpegNotFoundError, CookieFileError)):
+    if isinstance(exc, (FFmpegNotFoundError, CookieFileError, UserFacingError)):
         return str(exc)
     if isinstance(exc, MediaProbeError):
         return f"輸出檔案檢查失敗：{exc}"

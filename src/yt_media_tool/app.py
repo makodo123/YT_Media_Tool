@@ -22,6 +22,7 @@ TOO_NEW_DATA_MESSAGE = (
 
 def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv if argv is None else argv)
+    paths.harden_executable_search()
     if "--version" in argv:
         print(APP_DISPLAY_NAME)
         return 0
