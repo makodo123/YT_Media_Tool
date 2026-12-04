@@ -132,6 +132,8 @@ v2.8.1 改善自動更新的使用體驗：GitHub 查詢額度用完時改用網
 | Windows 保留裝置名稱 | `sanitize_filename` 補上 `CONIN$`、`CONOUT$`、`COM¹²³`、`LPT¹²³`，並忽略點號前的空白（「CON .mp3」也是 CON） |
 | 說明文字 | 速度上限提示與 README 註明「只下載片段」由 FFmpeg 下載、不受速度上限限制；README 已知限制加上直播；`mcp_server` 模組說明的設定位置與白名單例外改正 |
 | 檢查過、沒有問題的部分 | 網址檢查（`user@evil.com`、`youtube.com.evil.com`、`javascript:`、`file:` 都拒絕，下載一律用正規化網址）；SQL 全部參數化（動態欄位 / 表名來自程式內常數）；MCP（唯讀資料庫、參數白名單、單行 1 MB 上限、收件檔 256 KB 上限）；自動更新（只連 GitHub、雙重檢查碼、安裝前再核對）；外部程式一律參數清單不經 shell；yt-dlp 以無權限的 Deno 沙箱執行 YouTube 的 JS（`--no-remote`、無 `--allow-*`），且未啟用 remote_components；m3u8 內容與檔名已過濾換行與控制字元 |
+| FFmpeg 建置又被刪除（CI 失敗） | 第一次推送 v2.11.2 時 Windows CI 在 fetch_ffmpeg 失敗（Not Found）：`autobuild-2026-11-17-12-40` 已被建置者刪除（第二次發生，每日建置約兩週就刪）。以 `ffmpeg-candidates.yml`（改查 `FFmpeg-Builds/FFmpeg-Builds`）找新建置：**n9.1-7-gb19b76de55 win64-lgpl-shared（`autobuild-2026-12-03-12-48`，zip 79 MB）**，GitHub digest、`checksums.sha256`、實際下載檔三方一致 `17ded442…bda31a9b`。最新穩定分支已是 9.1，候選 workflow 只列最新分支 |
+| **FFmpeg 副本（避免再被刪除）** | 新增 `.github/workflows/ffmpeg-mirror.yml`：manifest 變更時下載 manifest 的 url、SHA256 相符才以獨立 commit 強制推送到 **`ffmpeg-mirror` 分支**（只放目前的 zip 與 README；GITHUB_TOKEN `contents: write`）。manifest 新增 `mirror_url`（`https://raw.githubusercontent.com/makodo123/YT_Media_Tool/ffmpeg-mirror/<同檔名>`）；`fetch_ffmpeg.ps1` 原始網址失敗時改下載 mirror_url，之後一樣核對 manifest 的 sha256（副本被竄改也不會用）。選這個方式的原因：草稿 Release 需要 contents: write 才讀得到、而且本機建置無法下載；Git LFS 有流量限制；分支方式公開、免登入，Releases 頁面也不會多出項目。test_release_config 檢查 mirror_url 與 url 同檔名、fallback 在雜湊核對之前 |
 | 測試與文件 | test_downloader（直播 / 直播剛結束：不下載、不留暫存、訊息不加前綴）、test_paths（保留名稱、執行檔搜尋）；README、RELEASE_NOTES、WINDOWS_INTEGRATION_TESTS C11b |
 
 **v2.11.1**（使用者：「以使用者角度檢查文字與功能」第八次）
@@ -523,7 +525,7 @@ THIRD_PARTY_NOTICES.md              第三方授權
 | 隨附 **Deno**（pip 套件 `deno==2.9.8`）＋ `yt-dlp-ejs` | yt-dlp 2025.11 起 YouTube 需要 JS 執行環境，缺少時格式不完整。Deno 93.5 MB 無法省。 |
 | **cookies 功能**（設定 → YouTube 登入資訊，預設不使用） | 使用者實測遇到「Sign in to confirm you're not a bot」，yt-dlp 官方解法即提供使用者自己帳號的 cookies，屬正當驗證、非規避；經使用者同意後加入。cookies.txt 只用暫存副本（yt-dlp 會寫回檔案、並行會互相覆寫）。 |
 | cookies 來源**移除 Chrome / Edge**（只剩不使用 / Firefox / cookies.txt） | Chrome 127+ 的 app-bound encryption 讓 yt-dlp 在 Windows 上讀不到 cookies，使用者回報「選了也沒用」。舊設定的 chrome / edge 載入時自動改回「不使用」。cookies.txt 方式使用者實測成功。 |
-| **FFmpeg 用 BtbN win64-lgpl-shared 9.0.2**（使用者選擇） | CI 實測比較：gyan essentials 200.9 MB → lgpl-shared 約 144–167 MB，且為 LGPL、不含 GPL 元件；MP3（libmp3lame）與 stream copy 皆具備。代價：BtbN 每日建置不保證長期保留。 |
+| **FFmpeg 用 BtbN win64-lgpl-shared 9.0.2**（使用者選擇） | CI 實測比較：gyan essentials 200.9 MB → lgpl-shared 約 144–167 MB，且為 LGPL、不含 GPL 元件；MP3（libmp3lame）與 stream copy 皆具備。代價：每日建置約兩週就被刪除 → 2026-12 起由 `ffmpeg-mirror.yml` 保存副本到 `ffmpeg-mirror` 分支，fetch 失敗時自動改用（見 v2.11.2）。換版本時：跑 `ffmpeg-candidates.yml`（推送該檔即觸發，結果在執行頁面的註記）→ 更新 manifest 的 url / checksum_url / sha256 / mirror_url → 推送後 ffmpeg-verify 與 ffmpeg-mirror 自動執行。目前為 9.1。 |
 | FFmpeg **不交給 PyInstaller**，在 spec 的 COLLECT 之後原樣複製到 `_internal/ffmpeg` | 以 datas 加入時 PyInstaller 分析 DLL 相依，在 `_internal` 最上層多放一份（+142 MB）。 |
 | FFmpeg SHA256 一律**交叉驗證**後才寫入 manifest | 下載檔、GitHub release asset digest、建置者公布的 checksums 三者一致才採用。 |
 | **安裝程式用 Inno Setup**，預設「只為目前使用者」安裝（可改所有使用者） | 不需系統管理員權限即可安裝與升級；資料本來就在 `%LOCALAPPDATA%`，與安裝位置無關。 |

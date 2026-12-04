@@ -1,0 +1,93 @@
+name: FFmpeg 副本保存
+
+# FFmpeg-Builds 的每日建置約兩週後會被建置者刪除，刪除後 CI 與發布就下載不到隨附的 FFmpeg。
+# 這個 workflow 把 packaging/ffmpeg_manifest.json 指定的建置原封不動保存到本儲存庫的 ffmpeg-mirror 分支
+# （SHA256 與 manifest 相符才保存），fetch_ffmpeg.ps1 在原始網址失效時改從 mirror_url 下載，一樣核對 SHA256，
+# 所以副本被竄改也不會被使用。分支只保留目前使用的建置（每次以新的獨立 commit 取代），不影響 main。
+on:
+  push:
+    branches: [main]
+    paths:
+      - packaging/ffmpeg_manifest.json
+      - .github/workflows/ffmpeg-mirror.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ffmpeg-mirror
+  cancel-in-progress: false
+
+jobs:
+  mirror:
+    name: 保存 FFmpeg 副本到 ffmpeg-mirror 分支
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: 下載、核對並保存
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          manifest=packaging/ffmpeg_manifest.json
+          url=$(jq -r '.url' "$manifest")
+          sha=$(jq -r '.sha256' "$manifest" | tr 'A-F' 'a-f')
+          mirror=$(jq -r '.mirror_url // empty' "$manifest")
+          name=$(basename "$url")
+          if [[ -z "$mirror" ]]; then echo "::error::manifest 沒有 mirror_url"; exit 1; fi
+          if [[ "$mirror" != "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/ffmpeg-mirror/${name}" ]]; then
+            echo "::error::mirror_url 應為 https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/ffmpeg-mirror/${name}"
+            exit 1
+          fi
+          if [[ ! "$sha" =~ ^[0-9a-f]{64}$ ]]; then echo "::error::manifest 的 sha256 格式不正確"; exit 1; fi
+
+          work="$RUNNER_TEMP/mirror"
+          mkdir -p "$work"
+          # 已保存過同一個檔案：不重複上傳
+          if curl -fsSL "$mirror" -o "$work/existing.zip" && echo "$sha  $work/existing.zip" | sha256sum -c --quiet -; then
+            echo "::notice title=已有副本::$mirror"
+            exit 0
+          fi
+
+          if ! curl -fsSL "$url" -o "$work/$name"; then
+            echo "::error::原始網址無法下載（可能已被建置者刪除），無法保存副本：$url"
+            exit 1
+          fi
+          if ! echo "$sha  $work/$name" | sha256sum -c --quiet -; then
+            echo "::error::下載檔的 SHA256 與 manifest 不符，不保存：$(sha256sum "$work/$name" | cut -d' ' -f1)"
+            exit 1
+          fi
+
+          rm -f "$work/existing.zip"
+          cd "$work"
+          printf '%s\n' \
+            "# FFmpeg 副本（YT Media Tool 建置用）" \
+            "" \
+            "此分支由 .github/workflows/ffmpeg-mirror.yml 自動產生，只存放目前隨附的 FFmpeg 建置，供原始網址被刪除時使用。" \
+            "" \
+            "- 檔案：${name}" \
+            "- SHA256：${sha}" \
+            "- 原始網址：${url}" \
+            "- 建置資訊：$(jq -r '.build' "$GITHUB_WORKSPACE/$manifest")" \
+            "- 授權：$(jq -r '.license' "$GITHUB_WORKSPACE/$manifest")（授權全文在壓縮檔內）" \
+            "- 原始碼：$(jq -r '.source_code' "$GITHUB_WORKSPACE/$manifest")" \
+            > README.md
+          git init -q -b ffmpeg-mirror
+          git add README.md "$name"
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -q -m "FFmpeg 副本：${name}"
+          git push -q --force "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" ffmpeg-mirror
+
+          # 確認副本可以下載且內容正確（raw.githubusercontent.com 可能有幾分鐘快取）
+          for i in 1 2 3 4 5 6; do
+            if curl -fsSL "$mirror" -o check.zip && echo "$sha  check.zip" | sha256sum -c --quiet -; then
+              echo "::notice title=已保存副本::$mirror"
+              exit 0
+            fi
+            sleep 20
+          done
+          echo "::warning title=副本已推送::尚未能從 $mirror 下載（可能是快取），稍後會自動生效"

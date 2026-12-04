@@ -58,7 +58,15 @@ if (-not $ZipPath) {
     if (-not (Test-Path $ZipPath)) {
         Write-Host "下載 FFmpeg $($Manifest.version)：$($Manifest.url)"
         [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-        Invoke-WebRequest -Uri $Manifest.url -OutFile $ZipPath -UseBasicParsing
+        try {
+            Invoke-WebRequest -Uri $Manifest.url -OutFile $ZipPath -UseBasicParsing
+        } catch {
+            # 每日建置約兩週後會被建置者刪除：改用本專案保存的副本（ffmpeg-mirror 分支），下方一樣核對 SHA256
+            Remove-Item $ZipPath -ErrorAction SilentlyContinue
+            if (-not $Manifest.mirror_url) { throw }
+            Write-Warning "原始網址無法下載（$($_.Exception.Message)），改用本專案保存的副本：$($Manifest.mirror_url)"
+            Invoke-WebRequest -Uri $Manifest.mirror_url -OutFile $ZipPath -UseBasicParsing
+        }
     }
 }
 

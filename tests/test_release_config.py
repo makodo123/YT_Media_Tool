@@ -48,6 +48,22 @@ def test_release_recovers_from_half_created_release():
     assert "::error title=建立 Release 失敗::" in create
 
 
+def test_ffmpeg_manifest_has_matching_mirror():
+    """原始的每日建置約兩週後會被刪除：manifest 必須有同檔名的副本網址，且 fetch_ffmpeg.ps1 會改用副本並核對 SHA256。"""
+    import json
+
+    manifest = json.loads((ROOT / "packaging" / "ffmpeg_manifest.json").read_text(encoding="utf-8"))
+    name = manifest["url"].rsplit("/", 1)[1]
+    assert manifest["mirror_url"] == f"https://raw.githubusercontent.com/makodo123/YT_Media_Tool/ffmpeg-mirror/{name}"
+    assert re.fullmatch(r"[0-9a-f]{64}", manifest["sha256"])
+    assert manifest["checksum_url"].rsplit("/", 1)[0] == manifest["url"].rsplit("/", 1)[0]  # 同一個 release
+    script = (ROOT / "scripts" / "fetch_ffmpeg.ps1").read_text(encoding="utf-8-sig")
+    fallback = script.index("$Manifest.mirror_url")
+    assert fallback < script.index("$Hash = Get-Sha256 $ZipPath")  # 副本下載後一樣核對 SHA256
+    workflow = (ROOT / ".github" / "workflows" / "ffmpeg-mirror.yml").read_text(encoding="utf-8")
+    assert "sha256sum -c" in workflow and "packaging/ffmpeg_manifest.json" in workflow
+
+
 def test_installer_names_match_code():
     assert re.search(r"^AppMutex=(.+)$", ISS, re.M).group(1).strip() == APP_MUTEX_NAME
     assert re.search(r"^SetupMutex=(.+)$", ISS, re.M).group(1).strip() == SETUP_MUTEX_NAME

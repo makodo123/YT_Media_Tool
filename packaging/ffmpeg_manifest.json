@@ -1,12 +1,13 @@
 {
-  "_comment": "FFmpeg 隨附版本的唯一來源設定。更新版本時同時更新 url、checksum_url 與 sha256，推送後由 .github/workflows/ffmpeg-verify.yml 與 GitHub release digest、checksum_url 交叉驗證。",
-  "version": "9.0.2",
-  "build": "FFmpeg-Builds（原 BtbN/FFmpeg-Builds）win64-lgpl-shared n9.0.2-57-gd838f9f9ae（autobuild-2026-11-17-12-40）",
-  "url": "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-11-17-12-40/ffmpeg-n9.0.2-57-gd838f9f9ae-win64-lgpl-shared-9.0.zip",
-  "checksum_url": "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-11-17-12-40/checksums.sha256",
-  "sha256": "8388f846a8b56a9316ad8f24d9eedf186097a59555816b7b222de392611b0279",
+  "_comment": "FFmpeg 隨附版本的唯一來源設定。更新版本時同時更新 url、checksum_url、sha256 與 mirror_url（檔名與 url 相同），推送後由 .github/workflows/ffmpeg-verify.yml 與 GitHub release digest、checksum_url 交叉驗證，並由 ffmpeg-mirror.yml 保存副本到 ffmpeg-mirror 分支（原始網址被刪除時 fetch_ffmpeg.ps1 改用副本，一樣核對 sha256）。",
+  "version": "9.1",
+  "build": "FFmpeg-Builds（原 BtbN/FFmpeg-Builds）win64-lgpl-shared n9.1-7-gb19b76de55（autobuild-2026-12-03-12-48）",
+  "url": "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-12-03-12-48/ffmpeg-n9.1-7-gb19b76de55-win64-lgpl-shared-9.1.zip",
+  "checksum_url": "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-12-03-12-48/checksums.sha256",
+  "sha256": "17ded4428c0897adc2fb114ef399bd98a2f8ef6d2047ed2656042e92bda31a9b",
+  "mirror_url": "https://raw.githubusercontent.com/makodo123/YT_Media_Tool/ffmpeg-mirror/ffmpeg-n9.1-7-gb19b76de55-win64-lgpl-shared-9.1.zip",
   "license": "LGPL-2.1-or-later（LGPL 建置，不含 GPL 元件；以共用函式庫 DLL 形式散布，可自行替換）",
   "license_url": "https://www.ffmpeg.org/legal.html",
-  "source_code": "https://github.com/FFmpeg/FFmpeg/tree/d838f9f9ae",
+  "source_code": "https://github.com/FFmpeg/FFmpeg/tree/b19b76de55",
   "build_info": "https://github.com/FFmpeg-Builds/FFmpeg-Builds"
 }
