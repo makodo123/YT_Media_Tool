@@ -1,6 +1,6 @@
 # YT Media Tool 交接文件
 
-> 更新時間：2026-12-04（v2.11.2 正式版已發布，目前沒有進行中的開發）｜儲存庫：https://github.com/makodo123/YT_Media_Tool （分支 `main`，最新 commit 見 `git log`）
+> 更新時間：2026-12-08（v2.11.3 殘留暫存檔清除已推送，等待 CI 與發布 v2.11.3-beta.1）｜儲存庫：https://github.com/makodo123/YT_Media_Tool （分支 `main`，最新 commit 見 `git log`）
 > 使用者以**繁體中文**溝通，請全程使用繁體中文回覆，說明技術選項時用淺白比喻（使用者偏好見附錄 A）。
 
 本文件分五大項：**1. 任務目標**、**2. 已完成的內容與修改的檔案**、**3. 關鍵決定與原因**、
@@ -126,6 +126,15 @@ v2.8.1 改善自動更新的使用體驗：GitHub 查詢額度用完時改用網
 **使用者決定保留所有 beta 版本，不刪除**；2026-11-30 起改為**正式版發布後自動改成草稿（隱藏）**：`release.yml` 的「隱藏已被正式版取代的預先發行版本」步驟，把版本號不超過正式版的 beta 以 `PATCH draft=true` 改成草稿（檔案保留、只有維護者看得到；比正式版新的 beta 不動；失敗不影響發布）。對已發布的正式版標籤再按一次 Run workflow（例如 `v2.11.1`）會略過打包、只執行隱藏，可用來補隱藏舊的 beta。
 
 ### 2.3 各版改了什麼、改了哪些檔（新 → 舊）
+
+**v2.11.3**（使用者：「再次以使用者角度檢查文字與功能及漏洞」第十次）
+
+| 項目 | 修改的檔案與重點 |
+|---|---|
+| 強制結束留下的暫存檔永遠不會被刪除 | 下載暫存資料夾 `<下載資料夾>\.ytmt_tmp\task_<id>_<8hex>` 只在 `download()` 的 finally 刪除；停電、當機或工作管理員強制結束時會留下（隱藏資料夾，使用者看不到，可能數 GB）。新增 `downloader.clean_stale_temp_dirs(folders, max_age=12h)`：只處理 `.ytmt_tmp` 中名稱符合 `task_\d+_[0-9a-f]{8}` 的資料夾，其中**所有檔案**都超過 12 小時沒有變動才刪（正在下載的任務會持續寫入 .part；也防止同一資料夾有另一位 Windows 使用者正在下載），不跟隨 symlink / junction，`.ytmt_tmp` 空了才 rmdir。`AppContext.download_folders()` 收集：設定的下載資料夾、佇列任務的 output_dir、最近 500 筆紀錄檔案所在資料夾。`app.main()` 在建立主視窗前以**背景執行緒**執行（網路磁碟沒連線時可能卡住） |
+| MCP 參數型別錯誤回 Internal error | `mcp_server.valid_quality()` 收到清單等非字串時 `in dict` 拋 TypeError → 改為型別不對一律視為無效，回覆「quality 不符合格式」 |
+| 檢查過、沒有問題的部分 | cookies.txt 副本（AppData 私有暫存、任務結束刪除）、剪貼簿（只取 YouTube 網址、不寫入日誌）、MCP 其他參數型別（urls 非清單、format 為物件、網址為物件都回覆清楚的錯誤） |
+| 測試與文件 | test_downloader（舊的刪、仍在寫入的不刪、名稱不符與使用者檔案不刪、空了移除 .ytmt_tmp）、test_database（download_folders）、test_mcp_server；README 資料存放位置、RELEASE_NOTES、WINDOWS_INTEGRATION_TESTS C11c |
 
 **v2.11.2**（使用者：「以使用者角度檢查文字與功能及漏洞」第九次）
 
@@ -554,7 +563,8 @@ THIRD_PARTY_NOTICES.md              第三方授權
 - `v2.10.1` 已於 2026-11-26 發布為正式版（Latest），sha256 已核對，使用者安裝後確認無誤。
 - `v2.11.0-beta.1`（0c5bc64）使用者安裝後實測無誤，已以 `v2.11.0` 發布正式版（Latest，sha256 已核對）。
 - `v2.11.1-beta.1` 使用者實測無誤，已以 `v2.11.1` 發布正式版（Latest，sha256 已核對）。第一次發布失敗在「建立 GitHub Release」（原因看不到：日誌需登入，註記只有 exit code 1；tag 也沒有建立）；已修改 release.yml（正式版留下的未完成草稿先刪除再發布、`gh release create` 失敗時把錯誤寫成註記），重跑成功。
-- `v2.11.2-beta.1`（22d898f）使用者安裝後實測無誤，已以 `v2.11.2` 發布正式版（Latest，sha256 已核對，beta 已自動隱藏）。目前沒有進行中的開發。
+- `v2.11.2-beta.1`（22d898f）使用者安裝後實測無誤，已以 `v2.11.2` 發布正式版（Latest，sha256 已核對，beta 已自動隱藏）。
+- **進行中：v2.11.3（強制結束留下的暫存檔在下次開啟時清除、MCP 參數型別）已推送，等 Windows CI 通過後請使用者以 tag `v2.11.3-beta.1` 發布**；實測無誤後再發 `v2.11.3`。
 - v2.9.0 正式版已發布，使用者實測下載無誤（beta.1 與正式版皆是）。
 - v2.8.2 正式版已發布，使用者實測下載無誤（beta.1 與正式版皆是）。
 - v2.8.1 正式版已發布，使用者從 v2.8.0 **自動更新**到 v2.8.1 成功，實測無誤。

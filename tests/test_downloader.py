@@ -398,3 +398,42 @@ def test_channel_lookups(tmp_path):
     assert d.video_channel("https://www.youtube.com/watch?v=x") is None
     with pytest.raises(RuntimeError, match="讀不到"):
         d.resolve_channel("https://www.youtube.com/@x")
+
+
+def test_clean_stale_temp_dirs_only_removes_old_task_folders(tmp_path):
+    """強制結束留下的暫存資料夾在下次啟動時清除；新的（可能正在下載）、名稱不符與使用者的檔案一律不動。"""
+    import os
+    import time
+
+    from yt_media_tool.core.downloader import STALE_TEMP_SECONDS, clean_stale_temp_dirs
+
+    now = time.time()
+    old = now - STALE_TEMP_SECONDS - 60
+    root = tmp_path / TEMP_ROOT_NAME
+
+    def make(name, mtime, filename="media.mp4.part"):
+        folder = root / name
+        folder.mkdir(parents=True)
+        (folder / filename).write_bytes(b"x" * 10)
+        for p in (folder / filename, folder):
+            os.utime(p, (mtime, mtime))
+        return folder
+
+    stale = make("task_12_0123abcd", old)
+    active = make("task_13_89abcdef", old)
+    os.utime(active / "media.mp4.part", (now, now))  # 資料夾很舊，但檔案還在寫入：正在下載
+    other = make("my_files", old, "important.txt")  # 名稱不是本程式的格式
+    user_file = tmp_path / "song.mp3"
+    user_file.write_bytes(b"keep")
+
+    assert clean_stale_temp_dirs([tmp_path, str(tmp_path), tmp_path / "missing", ""], now=now) == 1
+    assert not stale.exists() and active.exists() and other.exists() and user_file.exists()
+
+    # 全部清除後連 .ytmt_tmp 也移除
+    for folder in (active, other):
+        for p in (*folder.iterdir(), folder):
+            os.utime(p, (old, old))
+    import shutil
+    shutil.rmtree(other)
+    assert clean_stale_temp_dirs([tmp_path], now=now) == 1
+    assert not root.exists() and user_file.read_bytes() == b"keep"

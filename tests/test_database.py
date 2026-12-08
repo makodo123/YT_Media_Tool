@@ -163,3 +163,22 @@ def test_migrates_v2_database_to_add_clip_columns(tmp_path):
         assert [r["output_path"] for r in database.completed_downloads()] == ["D:/m/舊歌.mp3"]  # 舊紀錄不是片段
     finally:
         database.close()
+
+
+def test_context_lists_download_folders(tmp_path):
+    """啟動時清除殘留暫存檔要檢查的資料夾：設定的下載資料夾、佇列任務與下載紀錄的資料夾。"""
+    from yt_media_tool.app_context import create_context
+    from yt_media_tool.core.task_models import DownloadTask, MediaFormat, TaskStatus
+
+    ctx = create_context(tmp_path / "db.sqlite3")
+    try:
+        ctx.db.insert_task(DownloadTask(url="https://youtu.be/dQw4w9WgXcQ", media_format=MediaFormat.MP3,
+                                        quality="192", output_dir=str(tmp_path / "queue")))
+        done = DownloadTask(url="https://youtu.be/dQw4w9WgXcQ", media_format=MediaFormat.MP3, quality="192",
+                            output_dir=str(tmp_path / "x"), status=TaskStatus.COMPLETED,
+                            output_path=str(tmp_path / "歌單" / "a.mp3"))
+        ctx.db.add_history(done)
+        folders = ctx.download_folders()
+        assert {ctx.settings.download_dir, str(tmp_path / "queue"), str(tmp_path / "歌單")} <= folders
+    finally:
+        ctx.close(timeout=1)

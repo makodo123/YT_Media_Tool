@@ -124,6 +124,7 @@ def test_add_urls_only_puts_youtube_urls_into_inbox(data_db):
     ({"urls": [f"https://youtu.be/{VID}"], "format": "wav"}, "mp4 或 mp3"),
     ({"urls": [f"https://youtu.be/{VID}"], "format": "mp4", "quality": "320"}, "quality"),
     ({"urls": [f"https://youtu.be/{VID}"], "quality": "320"}, "quality"),
+    ({"urls": [f"https://youtu.be/{VID}"], "format": "mp3", "quality": ["320"]}, "quality"),  # 型別錯誤不是內部錯誤
     ({"urls": [f"https://youtu.be/{VID}"], "folder": "C:/Windows"}, "不支援的參數"),
 ])
 def test_add_urls_rejects_bad_input(data_db, arguments, message):

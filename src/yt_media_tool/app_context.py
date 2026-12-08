@@ -47,6 +47,14 @@ class AppContext:
             self.refresh_tools()
         return self.settings
 
+    def download_folders(self) -> set[str]:
+        """可能有本程式暫存資料夾的下載資料夾：目前設定、佇列中的任務與最近的下載紀錄。"""
+        folders = {self.settings.download_dir}
+        folders.update(task.output_dir for task in self.db.load_tasks())
+        folders.update(str(Path(row["output_path"]).parent)
+                       for row in self.db.list_history(500) if row.get("output_path"))
+        return {f for f in folders if f}
+
     def close(self, timeout: float = 15.0) -> bool:
         finished = self.queue.shutdown(timeout)
         self.db.close()

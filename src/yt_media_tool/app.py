@@ -91,6 +91,14 @@ def main(argv: list[str] | None = None) -> int:
         QMessageBox.critical(None, APP_DISPLAY_NAME, f"無法開啟資料庫：\n{exc}\n\n日誌：{log_path}")
         return 2
 
+    # 上次被強制結束時留在下載資料夾的暫存檔（在背景處理：網路磁碟沒連線時可能要等一下）
+    import threading
+
+    from yt_media_tool.core.downloader import clean_stale_temp_dirs
+
+    threading.Thread(target=clean_stale_temp_dirs, args=(ctx.download_folders(),),
+                     name="clean-stale-temp", daemon=True).start()
+
     window = MainWindow(ctx)
     window.show()
     if smoke_test:

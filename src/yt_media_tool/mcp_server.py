@@ -160,9 +160,9 @@ def take_inbox() -> list[dict[str, Any]]:
     return requests
 
 
-def valid_quality(media_format: str | None, quality: str | None) -> str | None:
-    if not media_format or not quality:
-        return None
+def valid_quality(media_format: Any, quality: Any) -> str | None:
+    if not isinstance(media_format, str) or not isinstance(quality, str) or not media_format or not quality:
+        return None  # 型別不對（例如 AI 助理傳入清單）一律視為無效，不讓伺服器出錯
     options = MP3_QUALITIES if media_format == MediaFormat.MP3.value else MP4_QUALITIES
     return quality if quality in options else None
 

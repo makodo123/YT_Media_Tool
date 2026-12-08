@@ -21,7 +21,7 @@ import tempfile
 import threading
 import time
 import uuid
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -44,6 +44,8 @@ from yt_media_tool.utils.paths import FileNameReserver, sanitize_filename
 log = logging.getLogger(__name__)
 
 TEMP_ROOT_NAME = ".ytmt_tmp"
+_TASK_DIR_NAME = re.compile(r"^task_\d+_[0-9a-f]{8}$")
+STALE_TEMP_SECONDS = 12 * 3600
 MIN_FREE_BYTES = 200 * 1024 * 1024  # 無法預估檔案大小時，至少需保留的空間
 DOWNLOAD_PROGRESS_SHARE = 95.0  # 下載階段佔整體進度的比例，其餘為後處理
 
@@ -752,6 +754,61 @@ def describe_result(media: MediaInfo, media_format: MediaFormat, quality: str, s
             text += f"（原始素材無 {quality}p）"
         return text
     return selection
+
+
+def _newest_mtime(folder: Path) -> float:
+    newest = folder.stat().st_mtime
+    for root, dirs, files in os.walk(folder, followlinks=False):
+        for name in (*dirs, *files):
+            newest = max(newest, os.lstat(os.path.join(root, name)).st_mtime)
+    return newest
+
+
+def clean_stale_temp_dirs(folders: Iterable[str | Path], max_age: float = STALE_TEMP_SECONDS,
+                          now: float | None = None) -> int:
+    """清除上次異常結束（停電、從工作管理員強制結束）留下的任務暫存資料夾；回傳刪除的資料夾數。
+
+    正常結束、失敗或取消時暫存資料夾都會立即刪除；只有程式被強制中斷時才會留下下載到一半的檔案，
+    而 .ytmt_tmp 是隱藏資料夾，使用者看不到也不知道要刪。為了不誤刪：
+    - 只處理下載資料夾中 .ytmt_tmp 裡、名稱符合 task_<編號>_<8 碼> 的資料夾（本程式建立的格式），不碰其他檔案；
+    - 其中所有檔案都超過 max_age 沒有變動才刪除（正在下載的任務會持續寫入；同一個資料夾也可能有
+      另一位 Windows 使用者正在下載）；
+    - 不跟隨捷徑（symlink / junction）。
+    """
+    now = time.time() if now is None else now
+    removed = 0
+    seen: set[str] = set()
+    for folder in folders:
+        if not folder:
+            continue
+        root = Path(folder) / TEMP_ROOT_NAME
+        key = os.path.normcase(os.path.abspath(root))
+        if key in seen:
+            continue
+        seen.add(key)
+        try:
+            if not root.is_dir() or root.is_symlink():
+                continue
+            entries = list(root.iterdir())
+        except OSError:
+            continue  # 例如網路磁碟或隨身碟沒有連線
+        for entry in entries:
+            try:
+                if (not _TASK_DIR_NAME.match(entry.name) or entry.is_symlink() or not entry.is_dir()
+                        or getattr(os.path, "isjunction", lambda _p: False)(entry)):
+                    continue
+                if now - _newest_mtime(entry) < max_age:
+                    continue
+                shutil.rmtree(entry)
+                removed += 1
+                log.info("已清除上次異常結束留下的暫存資料夾 %s", entry)
+            except OSError:
+                log.warning("無法清除暫存資料夾 %s", entry, exc_info=True)
+        try:
+            root.rmdir()  # 空了才會成功
+        except OSError:
+            pass
+    return removed
 
 
 def _make_task_dir(path: Path, attempts: int = 15) -> None:
