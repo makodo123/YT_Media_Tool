@@ -76,6 +76,12 @@ class _UpdateSignals(QObject):
     finished = Signal(object)  # Path（成功）或 UpdateError
 
 
+def overall_exclusion_note(failed: int, cancelled: int) -> str:
+    """整體進度不計失敗與取消的任務；有這類任務時在進度條上註明，避免「5 筆失敗 2 筆卻顯示 87%」看不懂。"""
+    parts = [f"{label} {n}" for label, n in (("失敗", failed), ("取消", cancelled)) if n]
+    return f"（不計{'、'.join(parts)} 筆）" if parts else ""
+
+
 class MainWindow(QMainWindow):
     def __init__(self, ctx: AppContext, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -333,9 +339,10 @@ class MainWindow(QMainWindow):
         self.overall_label = QLabel()
         self.overall_bar = QProgressBar()
         self.overall_bar.setRange(0, 1000)
-        self.overall_bar.setFixedWidth(260)
+        self.overall_bar.setFixedWidth(300)
         self.overall_bar.setFormat("整體 %p%")
-        self.overall_bar.setToolTip("完成、下載中與等待中任務的整體進度（不含失敗與取消的任務）")
+        self.overall_bar.setToolTip("完成、下載中與等待中任務合計的進度。\n"
+                                    "失敗與取消的任務不會再下載，所以不算在內（進度條上會註明不計幾筆）。")
         for w in (self.pause_button, self.cancel_all_button, self.retry_button, self.clear_button,
                   self.remove_button):
             controls.addWidget(w)
@@ -1500,6 +1507,7 @@ class MainWindow(QMainWindow):
         self.pause_button.setToolTip("暫停後不會啟動新的任務，進行中的任務會繼續完成。")
         progress = queue.progress()
         self.overall_bar.setValue(int(progress.percent * 10))
+        self.overall_bar.setFormat("整體 %p%" + overall_exclusion_note(progress.failed, progress.cancelled))
         state = "（已暫停）" if queue.is_paused else ""
         waiting = progress.total - progress.finished - progress.active
         self.overall_label.setText(

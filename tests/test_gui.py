@@ -13,7 +13,7 @@ from yt_media_tool.app_context import create_context
 from yt_media_tool.core.converter import ToolInfo
 from yt_media_tool.core.queue_manager import TaskSpec
 from yt_media_tool.core.task_models import MediaFormat, TaskStatus
-from yt_media_tool.gui.main_window import MainWindow
+from yt_media_tool.gui.main_window import MainWindow, overall_exclusion_note
 from yt_media_tool.gui.queue_table import COL_QUALITY, COL_STATUS, COLUMNS
 from yt_media_tool.gui.settings_dialog import SettingsDialog
 from yt_media_tool.storage.database import Database
@@ -514,6 +514,25 @@ def test_overall_label_counts_waiting_tasks(window):
     window.url_input.setPlainText("https://youtu.be/aaaaaaaaaaa\nhttps://youtu.be/bbbbbbbbbbb")
     window.add_from_input()
     assert "共 2 筆：進行中 0、等待 2、" in window.overall_label.text()
+
+
+def test_overall_exclusion_note():
+    assert overall_exclusion_note(0, 0) == ""
+    assert overall_exclusion_note(2, 0) == "（不計失敗 2 筆）"
+    assert overall_exclusion_note(0, 1) == "（不計取消 1 筆）"
+    assert overall_exclusion_note(2, 1) == "（不計失敗 2、取消 1 筆）"
+
+
+def test_overall_bar_says_failed_tasks_are_not_counted(window):
+    tasks = window.ctx.queue.add_tasks([
+        TaskSpec(url=f"https://youtu.be/{c * 11}", media_format=MediaFormat.MP4, quality="1080",
+                 output_dir=window.folder_edit.text()) for c in "ab"])
+    window._update_queue_controls()
+    assert window.overall_bar.format() == "整體 %p%"
+    window.ctx.queue._tasks[tasks[0].id].status = TaskStatus.FAILED
+    window._update_queue_controls()
+    assert window.overall_bar.format() == "整體 %p%（不計失敗 1 筆）"
+    assert window.overall_bar.text().startswith("整體 ") and "不計失敗 1 筆" in window.overall_bar.text()
 
 
 def test_failed_reason_shown_first_in_details(window, qtbot):
