@@ -599,6 +599,7 @@ THIRD_PARTY_NOTICES.md              第三方授權
 
 ### 發布新版本的流程
 
+0. **先檢查 yt-dlp 是否最新**（見第 5 節「流程習慣」的指令）：PyPI 上 `yt-dlp` / `yt-dlp-ejs` 比 `requirements.txt` 新，就一併更新（兩者版本要相符：`yt_dlp.extractor.youtube.jsc._builtin.vendor.VERSION` 等於 yt-dlp-ejs 版本），並看 Changelog 的 **youtube** 段落有沒有修正。
 1. 修改程式並補測試；本機跑完整測試數次與 ruff（見第 5 節「流程習慣」）。
 2. 同步更新版本號：`src/yt_media_tool/__init__.py`、`scripts/build_exe.bat` 的 `VERSION`、`pyproject.toml`
    （`tests/test_release_config.py` 會檢查三者一致；EXE 與安裝程式版本自動取 `__init__.py`）。修正升 patch、新功能升 minor。
@@ -716,6 +717,12 @@ THIRD_PARTY_NOTICES.md              第三方授權
   ```
 - 介面改動後用 offscreen 截圖自行檢查（例如建立 `MainWindow` / 對話框後 `widget.grab().save(...)`）。
 - 不要叫使用者發布，直到該 commit 的 Windows CI 兩個工作都 success。
+- **每次發布前、每次「使用者角度檢查」時都要比對 yt-dlp 是否最新**（2026-12-11 教訓：v2.11.2、v2.11.3 發布時 yt-dlp 2026.11.23 已有 YouTube 修正卻沒更新，使用者下載出現 HTTP 403 才發現；使用者選擇不加自動檢查，改由這個步驟負責）：
+  ```bash
+  grep -E '^yt-dlp' requirements.txt
+  for p in yt-dlp yt-dlp-ejs; do curl -s https://pypi.org/pypi/$p/json | python3 -c "import sys,json;print('$p', json.load(sys.stdin)['info']['version'])"; done
+  curl -s https://raw.githubusercontent.com/yt-dlp/yt-dlp/master/Changelog.md | head -120   # 看 youtube 段落
+  ```
 
 ---
 
