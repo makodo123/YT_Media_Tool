@@ -1,6 +1,6 @@
 # YT Media Tool 交接文件
 
-> 更新時間：2026-12-11（v2.11.4 更新 yt-dlp 修正 HTTP 403 已推送，等待 CI 與發布 v2.11.4-beta.1）｜儲存庫：https://github.com/makodo123/YT_Media_Tool （分支 `main`，最新 commit 見 `git log`）
+> 更新時間：2026-12-11（v2.11.4-beta.1 已發布，sha256 已核對，等待使用者實測）｜儲存庫：https://github.com/makodo123/YT_Media_Tool （分支 `main`，最新 commit 見 `git log`）
 > 使用者以**繁體中文**溝通，請全程使用繁體中文回覆，說明技術選項時用淺白比喻（使用者偏好見附錄 A）。
 
 本文件分五大項：**1. 任務目標**、**2. 已完成的內容與修改的檔案**、**3. 關鍵決定與原因**、
@@ -69,6 +69,7 @@ v2.8.1 改善自動更新的使用體驗：GitHub 查詢額度用完時改用網
 
 | 版本 | commit | 狀態 |
 |---|---|---|
+| v2.11.4-beta.1 | ffe73cd | 預先發行；yt-dlp 2026.12.6 + ejs 0.9.0（修正 HTTP 403）；setup.exe 108.5 MB（`77c60c25…e6bf6b95`）、zip 147.5 MB（`bf90d375…6ac1917`），sha256 已核對；**等待使用者實測** |
 | **v2.11.3** | 53a6df1 | **正式版（Latest）**；程式碼同 v2.11.3-beta.1（之後只改 handoff）；setup.exe 108.5 MB（`83e20850…efaeeb37`）、zip 147.5 MB（`d7203444…784c52b`），sha256 已核對；**使用者安裝後確認無誤** |
 | v2.11.3-beta.1 | aa7bc5f | 預先發行；強制結束留下的暫存檔在下次開啟時清除、MCP 參數型別錯誤；setup.exe 108.5 MB（`8483ca58…beea5a`）、zip 147.5 MB（`6877abcd…a167f`），sha256 已核對；**使用者安裝後實測無誤**；已隱藏（草稿） |
 | v2.11.2 | 97d3747 | 正式版；程式碼同 v2.11.2-beta.1；setup.exe 108.5 MB（`9325215f…24771b`）、zip 147.5 MB（`4abaecbb…ca91aeb`），sha256 已核對；**使用者安裝後確認無誤** |
@@ -574,7 +575,7 @@ THIRD_PARTY_NOTICES.md              第三方授權
 - `v2.11.1-beta.1` 使用者實測無誤，已以 `v2.11.1` 發布正式版（Latest，sha256 已核對）。第一次發布失敗在「建立 GitHub Release」（原因看不到：日誌需登入，註記只有 exit code 1；tag 也沒有建立）；已修改 release.yml（正式版留下的未完成草稿先刪除再發布、`gh release create` 失敗時把錯誤寫成註記），重跑成功。
 - `v2.11.2-beta.1`（22d898f）使用者安裝後實測無誤，已以 `v2.11.2` 發布正式版（Latest，sha256 已核對，beta 已自動隱藏）。
 - `v2.11.3-beta.1`（aa7bc5f）使用者安裝後實測無誤，已以 `v2.11.3` 發布正式版（53a6df1，Latest，sha256 已核對，beta 已自動隱藏，公開 Releases 頁面已確認只剩正式版）。
-- **進行中：v2.11.4（yt-dlp 2026.12.6 + ejs 0.9.0，修正 HTTP 403）已推送，等 Windows CI 通過後請使用者以 tag `v2.11.4-beta.1` 發布；實測重點：原本失敗的不公開影片 `https://www.youtube.com/watch?v=jSoe5kmTyPk` 能下載**；實測無誤後再發 `v2.11.4`。
+- **進行中：`v2.11.4-beta.1`（ffe73cd；程式碼同 8c81510，之後只改 handoff；Windows CI 48686767630 success）已發布，4 個附件與 sha256 已核對，等待使用者實測；實測重點：原本失敗的不公開影片 `https://www.youtube.com/watch?v=jSoe5kmTyPk` 能下載**；實測無誤後再發 `v2.11.4`。
 - v2.9.0 正式版已發布，使用者實測下載無誤（beta.1 與正式版皆是）。
 - v2.8.2 正式版已發布，使用者實測下載無誤（beta.1 與正式版皆是）。
 - v2.8.1 正式版已發布，使用者從 v2.8.0 **自動更新**到 v2.8.1 成功，實測無誤。
