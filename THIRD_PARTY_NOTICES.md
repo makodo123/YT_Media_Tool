@@ -7,8 +7,8 @@ YT Media Tool 本身以 Apache License 2.0 授權（見專案根目錄 `LICENSE`
 |---|---|---|---|---|
 | Python | 3.12 | 執行環境（由 PyInstaller 隨附） | PSF License | https://www.python.org/ |
 | PySide6 / Qt | 6.12.0 | 桌面 GUI | LGPL-3.0（動態連結，使用者可替換 `_internal` 中的 Qt 函式庫） | https://www.qt.io/qt-for-python ・ 原始碼：https://code.qt.io/ |
-| yt-dlp | 2026.10.26 | 影片資訊取得與下載 | Unlicense | https://github.com/yt-dlp/yt-dlp |
-| yt-dlp-ejs | 0.8.0 | yt-dlp 處理 YouTube 所需的 JavaScript 元件 | Unlicense（詳見套件內授權檔） | https://github.com/yt-dlp/ejs |
+| yt-dlp | 2026.12.6 | 影片資訊取得與下載 | Unlicense | https://github.com/yt-dlp/yt-dlp |
+| yt-dlp-ejs | 0.9.0 | yt-dlp 處理 YouTube 所需的 JavaScript 元件 | Unlicense（詳見套件內授權檔） | https://github.com/yt-dlp/ejs |
 | Deno | 2.9.8 | yt-dlp 使用的 JavaScript 執行環境 | MIT | https://github.com/denoland/deno |
 | FFmpeg / FFprobe | 9.1（FFmpeg-Builds win64-lgpl-shared） | 影音合併、MP3 轉檔、輸出檢查 | LGPL-2.1-or-later（不含 GPL 元件） | 見下方 |
 | PyInstaller bootloader | 6.22.3 | EXE 啟動程式 | GPL-2.0 with bootloader exception | https://pyinstaller.org/ |
