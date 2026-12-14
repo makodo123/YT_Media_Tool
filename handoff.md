@@ -646,6 +646,7 @@ THIRD_PARTY_NOTICES.md              第三方授權
   - 不建議外接 aria2c 多連線（需多附程式，且易被 YouTube 限速或要求驗證）。
 - **使用者決定不做（2026-11-29）**：blob 下載器與抖音下載。blob 網址只存在於瀏覽器分頁，需另做瀏覽器擴充功能；常用於刻意不提供下載的網站（DRM、簽名網址），與「不規避存取限制」衝突。抖音：yt-dlp 擷取器常失效且需 cookies、條款不允許第三方抓取、雲端環境無法測試；建議改用抖音 App 官方下載，再以「本機檔案轉 MP3」轉檔。不要再主動提議支援其他網站。
 - **使用者決定不裝（2026-11-30）**：fast-anything（把熱點函式改寫成 Rust 的開發工具）。本程式的瓶頸是網路下載與 FFmpeg，Python 計算佔比很小，改 Rust 只會讓打包與 CI 更複雜。
+- **使用者決定維持不加數位簽章（2026-12-14）**：簽章不會讓 SmartScreen 警告立即消失（需累積信譽，EV 也不再直接略過），目前使用者少、完整性已有 sha256 與自動更新核對；商業憑證貴且私鑰須放硬體 / 雲端 HSM。日後若要加：優先申請 SignPath Foundation（開源免費、可接 GitHub Actions，但發行者顯示為 SignPath Foundation，且是否接受 YouTube 下載工具未知），其次 Certum 開源憑證（發行者為本人，但難以全自動）。不要主動再提。
 - 依 `docs/WINDOWS_INTEGRATION_TESTS.md` 完整跑一次實機清單。
 - （已完成）`actions/upload-artifact` 升到 v6（Node.js 24），消除 Node.js 20 淘汰警告；checkout@v5、setup-python@v6 已是 Node.js 24。
 
