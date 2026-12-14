@@ -219,6 +219,13 @@ class Database:
         with self.transaction() as conn:
             return conn.execute("DELETE FROM download_tasks WHERE status = ?", (status.value,)).rowcount
 
+    def clear_tasks_and_history(self) -> int:
+        """清空下載清單與下載紀錄（同一個交易）；回傳刪除的總筆數。設定不受影響。"""
+        with self.transaction() as conn:
+            tasks = conn.execute("DELETE FROM download_tasks").rowcount
+            history = conn.execute("DELETE FROM download_history").rowcount
+        return tasks + history
+
     def get_task(self, task_id: int) -> DownloadTask | None:
         rows = self._query("SELECT * FROM download_tasks WHERE id = ?", (task_id,))
         return self._row_to_task(rows[0]) if rows else None

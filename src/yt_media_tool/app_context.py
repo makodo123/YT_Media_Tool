@@ -9,6 +9,7 @@ from pathlib import Path
 from yt_media_tool.core import converter
 from yt_media_tool.core.converter import JsRuntimeInfo, ToolInfo
 from yt_media_tool.core.downloader import Downloader
+from yt_media_tool.core.playlist_files import SETTING_KEY as PLAYLIST_BATCHES_KEY
 from yt_media_tool.core.queue_manager import QueueManager
 from yt_media_tool.storage.database import Database
 from yt_media_tool.storage.settings import AppSettings, SettingsStore
@@ -54,6 +55,26 @@ class AppContext:
         folders.update(str(Path(row["output_path"]).parent)
                        for row in self.db.list_history(500) if row.get("output_path"))
         return {f for f in folders if f}
+
+    def reset_if_download_dir_missing(self) -> int:
+        """開啟時檢查儲存資料夾：使用者已刪除時清空下載清單、下載紀錄與播放清單檔紀錄；回傳清除的筆數。
+
+        必須在佇列載入任務（queue.restore）之前呼叫。磁碟本身不在（隨身碟拔掉、網路磁碟沒連線）時
+        不算刪除，不清除；設定（包括儲存資料夾）保留，下次下載時會自動重新建立資料夾。
+        """
+        folder = Path(self.settings.download_dir)
+        try:
+            if not folder.is_absolute() or folder.exists():
+                return 0
+            if not Path(folder.anchor).exists():
+                log.info("儲存資料夾所在的磁碟目前無法存取（%s），不清除紀錄", folder.anchor)
+                return 0
+        except OSError:
+            return 0
+        removed = self.db.clear_tasks_and_history()
+        self.db.set_setting(PLAYLIST_BATCHES_KEY, [])
+        log.info("儲存資料夾 %s 已不存在，清除下載清單與紀錄 %d 筆", folder, removed)
+        return removed
 
     def close(self, timeout: float = 15.0) -> bool:
         finished = self.queue.shutdown(timeout)

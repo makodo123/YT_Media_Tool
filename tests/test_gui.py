@@ -326,6 +326,7 @@ def test_restore_queue_on_restart(qtbot, tmp_path, db_path, dialogs):
     db.close()
     fake = FakeDownloader()
     ctx = create_context(db_path=db_path, downloader=fake, start_paused=True)
+    ctx.settings.download_dir = str(tmp_path)  # 儲存資料夾存在：不清除
     win = MainWindow(ctx)
     qtbot.addWidget(win)
     dialogs.answer = QMessageBox.StandardButton.No
@@ -335,6 +336,25 @@ def test_restore_queue_on_restart(qtbot, tmp_path, db_path, dialogs):
     assert win.pause_button.text() == "開始佇列"
     win.pause_button.click()
     qtbot.waitUntil(lambda: ctx.queue.progress().completed == 1, timeout=5000)
+    win.close()
+
+
+def test_restore_queue_clears_records_when_download_folder_deleted(qtbot, tmp_path, db_path, dialogs):
+    """使用者刪除了儲存資料夾：開啟時自動清除下載清單與紀錄，並在狀態列說明；不詢問是否恢復。"""
+    db = Database(db_path)
+    from yt_media_tool.core.task_models import DownloadTask
+
+    db.insert_task(DownloadTask(url="https://youtu.be/aaaaaaaaaaa", media_format=MediaFormat.MP3, quality="320",
+                                output_dir=str(tmp_path / "deleted"), status=TaskStatus.WAITING))
+    db.close()
+    ctx = create_context(db_path=db_path, downloader=FakeDownloader(), start_paused=True)
+    ctx.settings.download_dir = str(tmp_path / "deleted")
+    win = MainWindow(ctx)
+    qtbot.addWidget(win)
+    assert win.restore_queue(ask=True) == 0
+    assert win.table.queue_model.rowCount() == 0 and ctx.db.load_tasks() == []
+    assert "已不存在" in win.statusBar().currentMessage() and "1 筆" in win.statusBar().currentMessage()
+    assert dialogs.messages == []  # 不跳出詢問或警告
     win.close()
 
 

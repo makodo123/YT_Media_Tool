@@ -1555,6 +1555,10 @@ class MainWindow(QMainWindow):
     # ================= 啟動與關閉 =================
     def restore_queue(self, ask: bool = True) -> int:
         """載入上次未完成的任務；有未完成任務時詢問是否繼續下載。"""
+        if cleared := self.ctx.reset_if_download_dir_missing():
+            folder = self.ctx.settings.download_dir
+            message = f"儲存資料夾「{folder}」已不存在，已清除下載清單與下載紀錄共 {cleared} 筆"
+            self.statusBar().showMessage(message, 20000)
         unfinished = self.ctx.queue.restore()
         if unfinished and ask:
             answer = QMessageBox.question(

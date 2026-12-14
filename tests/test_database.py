@@ -1,4 +1,5 @@
 import sqlite3
+from pathlib import Path
 
 import pytest
 
@@ -180,5 +181,45 @@ def test_context_lists_download_folders(tmp_path):
         ctx.db.add_history(done)
         folders = ctx.download_folders()
         assert {ctx.settings.download_dir, str(tmp_path / "queue"), str(tmp_path / "歌單")} <= folders
+    finally:
+        ctx.close(timeout=1)
+
+
+def test_context_clears_records_when_download_folder_deleted(tmp_path, monkeypatch):
+    """儲存資料夾被刪除：清除下載清單、下載紀錄與播放清單檔紀錄；設定保留。資料夾還在或磁碟不在時不清除。"""
+    from yt_media_tool.app_context import create_context
+    from yt_media_tool.core.playlist_files import SETTING_KEY
+    from yt_media_tool.core.task_models import DownloadTask, MediaFormat, TaskStatus
+
+    ctx = create_context(tmp_path / "db.sqlite3")
+    try:
+        folder = tmp_path / "YT_Media_Tool"
+        folder.mkdir()
+        ctx.settings.download_dir = str(folder)
+        ctx.settings_store.save(ctx.settings)
+
+        def fill():
+            ctx.db.insert_task(DownloadTask(url="https://youtu.be/dQw4w9WgXcQ", media_format=MediaFormat.MP3,
+                                            quality="192", output_dir=str(folder)))
+            ctx.db.add_history(DownloadTask(url="https://youtu.be/dQw4w9WgXcQ", media_format=MediaFormat.MP3,
+                                            quality="192", output_dir=str(folder), status=TaskStatus.COMPLETED,
+                                            output_path=str(folder / "a.mp3")))
+            ctx.db.set_setting(SETTING_KEY, [{"id": "x", "folder": str(folder)}])
+
+        fill()
+        assert ctx.reset_if_download_dir_missing() == 0  # 資料夾還在
+        assert len(ctx.db.load_tasks()) == 1 and len(ctx.db.list_history()) == 1
+
+        folder.rmdir()
+        assert ctx.reset_if_download_dir_missing() == 2
+        assert ctx.db.load_tasks() == [] and ctx.db.list_history() == [] and ctx.db.get_setting(SETTING_KEY) == []
+        assert ctx.settings_store.load().download_dir == str(folder)  # 設定保留
+
+        # 隨身碟拔掉 / 網路磁碟沒連線：磁碟本身不在，不算刪除
+        fill()
+        monkeypatch.setattr(Path, "exists", lambda self: False)
+        assert ctx.reset_if_download_dir_missing() == 0
+        monkeypatch.undo()
+        assert len(ctx.db.load_tasks()) == 1
     finally:
         ctx.close(timeout=1)
