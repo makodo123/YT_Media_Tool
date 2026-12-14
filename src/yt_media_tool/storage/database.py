@@ -12,7 +12,7 @@ import logging
 import os
 import sqlite3
 import threading
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -218,6 +218,20 @@ class Database:
     def delete_tasks_with_status(self, status: TaskStatus) -> int:
         with self.transaction() as conn:
             return conn.execute("DELETE FROM download_tasks WHERE status = ?", (status.value,)).rowcount
+
+    def forget_completed_files(self, is_gone: Callable[[str], bool]) -> int:
+        """刪除檔案已不存在的「已完成」任務與下載紀錄（is_gone 判斷檔案是否確定已被刪除）；回傳刪除的任務筆數。"""
+        removed_tasks = 0
+        with self.transaction() as conn:
+            for table in ("download_tasks", "download_history"):
+                # 資料表名稱來自程式內常數，值以參數綁定
+                rows = conn.execute(f"SELECT id, output_path FROM {table} "  # noqa: S608
+                                    "WHERE status = ? AND output_path != ''", (TaskStatus.COMPLETED.value,)).fetchall()
+                gone = [(row["id"],) for row in rows if is_gone(row["output_path"])]
+                conn.executemany(f"DELETE FROM {table} WHERE id = ?", gone)  # noqa: S608
+                if table == "download_tasks":
+                    removed_tasks = len(gone)
+        return removed_tasks
 
     def clear_tasks_and_history(self) -> int:
         """清空下載清單與下載紀錄（同一個交易）；回傳刪除的總筆數。設定不受影響。"""

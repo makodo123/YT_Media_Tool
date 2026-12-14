@@ -223,3 +223,42 @@ def test_context_clears_records_when_download_folder_deleted(tmp_path, monkeypat
         assert len(ctx.db.load_tasks()) == 1
     finally:
         ctx.close(timeout=1)
+
+
+def test_context_forgets_completed_tasks_whose_files_were_deleted(tmp_path, monkeypatch):
+    """使用者回報：資料夾只剩 2 個檔案，清單卻還有其他已完成的影片。開啟時移除檔案已被刪除的已完成項目。"""
+    from yt_media_tool.app_context import create_context
+    from yt_media_tool.core.task_models import DownloadTask, MediaFormat, TaskStatus
+
+    ctx = create_context(tmp_path / "db.sqlite3")
+    try:
+        kept_file = tmp_path / "kept.mp4"
+        kept_file.write_bytes(b"x")
+
+        def completed(path):
+            task = DownloadTask(url="https://youtu.be/dQw4w9WgXcQ", media_format=MediaFormat.MP4, quality="1080",
+                                output_dir=str(tmp_path), status=TaskStatus.COMPLETED, output_path=str(path))
+            ctx.db.insert_task(task)
+            ctx.db.add_history(task)
+            return task
+
+        kept = completed(kept_file)
+        completed(tmp_path / "deleted.mp4")
+        failed = DownloadTask(url="https://youtu.be/dQw4w9WgXcQ", media_format=MediaFormat.MP4, quality="1080",
+                              output_dir=str(tmp_path), status=TaskStatus.FAILED, error_message="403")
+        ctx.db.insert_task(failed)
+        ctx.db.add_history(failed)
+
+        assert ctx.forget_deleted_files() == 1
+        assert {t.id for t in ctx.db.load_tasks()} == {kept.id, failed.id}  # 失敗的任務保留讓使用者重試
+        assert sorted(r["status"] + r["output_path"] for r in ctx.db.list_history()) == sorted(
+            ["completed" + str(kept_file), "failed"])
+        assert kept_file.exists()  # 不刪任何檔案
+
+        # 檔案所在磁碟不在（隨身碟拔掉）時不算刪除
+        completed(tmp_path / "usb.mp4")
+        monkeypatch.setattr(Path, "exists", lambda self: False)
+        assert ctx.forget_deleted_files() == 0
+    finally:
+        monkeypatch.undo()
+        ctx.close(timeout=1)

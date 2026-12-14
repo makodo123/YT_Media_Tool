@@ -55,6 +55,9 @@ class QueueProgress:
     cancelled: int
     active: int
     percent: float
+    batch_size: int = 0  # 這一批（佇列閒置後新加入或重試的任務）計入進度的筆數；0 表示目前沒有下載
+    batch_failed: int = 0
+    batch_cancelled: int = 0
 
 
 class QueueManager:
@@ -70,6 +73,9 @@ class QueueManager:
         self._downloader = downloader
         self._lock = threading.RLock()
         self._tasks: dict[int, DownloadTask] = {}
+        # 「這一批」下載的任務：整體進度只算這些，不算之前已完成的任務。佇列閒置（沒有等待或進行中的任務）
+        # 後再加入任務時重新開始一批
+        self._batch: set[int] = set()
         self._tokens: dict[int, CancelToken] = {}
         self._threads: dict[int, threading.Thread] = {}
         self._listeners: list[Listener] = []
@@ -135,11 +141,24 @@ class QueueManager:
         completed, failed = count(TaskStatus.COMPLETED), count(TaskStatus.FAILED)
         cancelled = count(TaskStatus.CANCELLED)
         active = sum(1 for t in tasks if t.status.is_active)
-        # 失敗與取消的任務不會被下載，不計入整體進度（否則會被當成 100% 而讓進度虛高）
-        counted = [t for t in tasks if t.status not in (TaskStatus.FAILED, TaskStatus.CANCELLED)]
+        # 整體進度只算這一批；失敗與取消的任務不會被下載，也不計入（否則會被當成 100% 而讓進度虛高）
+        with self._lock:
+            batch = [t for t in tasks if t.id in self._batch]
+        counted = [t for t in batch if t.status not in (TaskStatus.FAILED, TaskStatus.CANCELLED)]
         percent = (sum(100.0 if t.status is TaskStatus.COMPLETED else t.progress for t in counted)
                    / len(counted)) if counted else 0.0
-        return QueueProgress(total, completed + failed + cancelled, completed, failed, cancelled, active, percent)
+        return QueueProgress(total, completed + failed + cancelled, completed, failed, cancelled, active, percent,
+                             batch_size=len(counted),
+                             batch_failed=sum(1 for t in batch if t.status is TaskStatus.FAILED),
+                             batch_cancelled=sum(1 for t in batch if t.status is TaskStatus.CANCELLED))
+
+    def _join_batch(self, ids: Iterable[int]) -> None:
+        """把任務加入「這一批」；佇列原本閒置（上一批都結束了）時先清空，重新開始一批。呼叫時需持有鎖。"""
+        ids = set(ids)
+        if not any(t.status is TaskStatus.WAITING or t.status.is_active
+                   for tid, t in self._tasks.items() if tid not in ids):
+            self._batch.clear()
+        self._batch.update(ids)
 
     # ---- 恢復 ----
     def restore(self) -> list[DownloadTask]:
@@ -156,6 +175,7 @@ class QueueManager:
                 self._tasks[task.id] = task  # type: ignore[index]
                 if task.status is TaskStatus.WAITING:
                     unfinished.append(task.snapshot())
+            self._batch = {t.id for t in unfinished}  # type: ignore[misc]
         self._emit([(TASK_ADDED, t.snapshot()) for t in self.tasks()])
         return unfinished
 
@@ -177,6 +197,7 @@ class QueueManager:
                 self._db.insert_task(task)
                 self._tasks[task.id] = task  # type: ignore[index]
                 added.append(task.snapshot())
+            self._join_batch(t.id for t in added)  # type: ignore[misc]
         self._emit([(TASK_ADDED, t) for t in added])
         self._schedule()
         return added
@@ -233,6 +254,7 @@ class QueueManager:
             task.reset_for_retry()
             task.sort_order = self._db.next_sort_order()  # 重試的任務排到佇列最後
             self._db.save_task(task)
+            self._join_batch([task_id])
             snap = task.snapshot()
         self._emit([(TASK_UPDATED, snap), (QUEUE_STATE, None)])
         self._schedule()
@@ -251,6 +273,7 @@ class QueueManager:
             if task is None or task_id in self._threads:
                 return False
             del self._tasks[task_id]
+            self._batch.discard(task_id)
             self._db.delete_task(task_id)
         self._emit([(TASK_REMOVED, task_id)])
         return True
@@ -286,6 +309,7 @@ class QueueManager:
             ids = [tid for tid, t in self._tasks.items() if t.status is TaskStatus.COMPLETED]
             for tid in ids:
                 del self._tasks[tid]
+                self._batch.discard(tid)
             self._db.delete_tasks_with_status(TaskStatus.COMPLETED)
         self._emit([(TASK_REMOVED, tid) for tid in ids])
         return len(ids)

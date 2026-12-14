@@ -358,6 +358,26 @@ def test_restore_queue_clears_records_when_download_folder_deleted(qtbot, tmp_pa
     win.close()
 
 
+def test_restore_queue_forgets_completed_tasks_with_deleted_files(qtbot, tmp_path, db_path, dialogs):
+    db = Database(db_path)
+    from yt_media_tool.core.task_models import DownloadTask
+
+    for name in ("deleted.mp3", "kept.mp3"):
+        db.insert_task(DownloadTask(url="https://youtu.be/aaaaaaaaaaa", media_format=MediaFormat.MP3, quality="320",
+                                    output_dir=str(tmp_path), status=TaskStatus.COMPLETED,
+                                    output_path=str(tmp_path / name)))
+    db.close()
+    (tmp_path / "kept.mp3").write_bytes(b"x")
+    ctx = create_context(db_path=db_path, downloader=FakeDownloader(), start_paused=True)
+    ctx.settings.download_dir = str(tmp_path)
+    win = MainWindow(ctx)
+    qtbot.addWidget(win)
+    win.restore_queue(ask=True)
+    assert [t.output_path for t in ctx.queue.tasks()] == [str(tmp_path / "kept.mp3")]
+    assert "1 個已下載的檔案已被刪除" in win.statusBar().currentMessage()
+    win.close()
+
+
 def test_settings_dialog_returns_validated_settings(qtbot, window):
     dialog = SettingsDialog(window.ctx.settings, window)
     qtbot.addWidget(dialog)
@@ -544,6 +564,8 @@ def test_overall_exclusion_note():
 
 
 def test_overall_bar_says_failed_tasks_are_not_counted(window):
+    window._update_queue_controls()
+    assert window.overall_bar.format() == "目前沒有下載"
     tasks = window.ctx.queue.add_tasks([
         TaskSpec(url=f"https://youtu.be/{c * 11}", media_format=MediaFormat.MP4, quality="1080",
                  output_dir=window.folder_edit.text()) for c in "ab"])

@@ -76,10 +76,30 @@ class AppContext:
         log.info("儲存資料夾 %s 已不存在，清除下載清單與紀錄 %d 筆", folder, removed)
         return removed
 
+    def forget_deleted_files(self) -> int:
+        """開啟時移除檔案已被刪除的「已完成」任務與下載紀錄；回傳從下載清單移除的筆數。
+
+        必須在 queue.restore() 之前呼叫。只處理已完成的項目（失敗、取消、等待中的任務本來就沒有檔案，
+        保留讓使用者重試）；檔案所在的磁碟不在（隨身碟、網路磁碟）時不算刪除。不刪除任何檔案，只刪資料庫紀錄。
+        """
+        removed = self.db.forget_completed_files(_file_is_gone)
+        if removed:
+            log.info("已移除 %d 筆檔案已不存在的已完成任務", removed)
+        return removed
+
     def close(self, timeout: float = 15.0) -> bool:
         finished = self.queue.shutdown(timeout)
         self.db.close()
         return finished
+
+
+def _file_is_gone(path: str) -> bool:
+    """檔案確定已被刪除：路徑是絕對路徑、所在磁碟可以存取，但檔案不存在。"""
+    try:
+        p = Path(path)
+        return p.is_absolute() and Path(p.anchor).exists() and not p.exists()
+    except (OSError, ValueError):
+        return False
 
 
 def create_context(db_path: Path | str | None = None, downloader: Downloader | None = None,

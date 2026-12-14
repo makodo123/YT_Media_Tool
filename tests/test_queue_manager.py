@@ -8,6 +8,8 @@ from tests.conftest import wait_until
 URL_A = "https://www.youtube.com/watch?v=aaaaaaaaaaa"
 URL_B = "https://www.youtube.com/watch?v=bbbbbbbbbbb"
 URL_C = "https://www.youtube.com/watch?v=ccccccccccc"
+URL_D = "https://www.youtube.com/watch?v=ddddddddddd"
+URL_E = "https://www.youtube.com/watch?v=eeeeeeeeeee"
 BLOCK_1 = "https://www.youtube.com/watch?v=block000001"
 BLOCK_2 = "https://www.youtube.com/watch?v=block000002"
 FAIL = "https://www.youtube.com/watch?v=fail0000001"
@@ -238,8 +240,31 @@ def test_overall_progress_excludes_failed_and_cancelled(queue_factory, spec_fact
     queue.pause()
     _waiting, cancelled = queue.add_tasks([spec_factory(URL_B), spec_factory(URL_C)])
     queue.cancel(cancelled.id)
-    # 計入：完成 100% + 等待 0% → 50%；失敗與取消不計入（舊算法會是 (100+100+0+100)/4 = 75%）
-    assert queue.progress().percent == 50.0
+    # 佇列閒置後加入的是新的一批：之前完成 / 失敗的不算；取消的也不算 → 只剩等待中的 0%
+    progress = queue.progress()
+    assert progress.percent == 0.0 and progress.batch_size == 1
+    assert progress.batch_cancelled == 1 and progress.batch_failed == 0
+
+
+def test_overall_progress_counts_only_current_batch(queue_factory, spec_factory, fake_downloader):
+    """使用者回報：之前完成 7 部、正在下載 2 部（2.4%、6.3%）卻顯示 78%。整體進度只算這一批。"""
+    queue = queue_factory()
+    queue.add_tasks([spec_factory(URL_A), spec_factory(URL_B)])
+    assert wait_until(idle(queue))
+    assert queue.progress().percent == 100.0 and queue.progress().batch_size == 2
+
+    queue.pause()
+    first, second = queue.add_tasks([spec_factory(URL_C), spec_factory(URL_D)])
+    assert queue.progress().percent == 0.0 and queue.progress().batch_size == 2
+    queue._tasks[first.id].progress = 30.0
+    assert queue.progress().percent == 15.0  # (30 + 0) / 2，不含之前完成的 2 部
+
+    # 這一批還沒結束時再加入：併入同一批
+    queue.add_task(spec_factory(URL_E))
+    assert queue.progress().batch_size == 3
+
+    queue.remove(second.id)
+    assert queue.progress().batch_size == 2
 
 
 def test_overall_progress_all_failed_is_zero(queue_factory, spec_factory):

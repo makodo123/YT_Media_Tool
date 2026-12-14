@@ -341,8 +341,8 @@ class MainWindow(QMainWindow):
         self.overall_bar.setRange(0, 1000)
         self.overall_bar.setFixedWidth(300)
         self.overall_bar.setFormat("整體 %p%")
-        self.overall_bar.setToolTip("完成、下載中與等待中任務合計的進度。\n"
-                                    "失敗與取消的任務不會再下載，所以不算在內（進度條上會註明不計幾筆）。")
+        self.overall_bar.setToolTip("這一批下載的進度：佇列全部結束後再加入的任務算新的一批，之前已完成的不算。\n"
+                                    "失敗與取消的任務不會再下載，也不算在內（進度條上會註明不計幾筆）。")
         for w in (self.pause_button, self.cancel_all_button, self.retry_button, self.clear_button,
                   self.remove_button):
             controls.addWidget(w)
@@ -1507,7 +1507,11 @@ class MainWindow(QMainWindow):
         self.pause_button.setToolTip("暫停後不會啟動新的任務，進行中的任務會繼續完成。")
         progress = queue.progress()
         self.overall_bar.setValue(int(progress.percent * 10))
-        self.overall_bar.setFormat("整體 %p%" + overall_exclusion_note(progress.failed, progress.cancelled))
+        if progress.batch_size or progress.batch_failed or progress.batch_cancelled:
+            note = overall_exclusion_note(progress.batch_failed, progress.batch_cancelled)
+            self.overall_bar.setFormat("整體 %p%" + note)
+        else:
+            self.overall_bar.setFormat("目前沒有下載")
         state = "（已暫停）" if queue.is_paused else ""
         waiting = progress.total - progress.finished - progress.active
         self.overall_label.setText(
@@ -1559,6 +1563,8 @@ class MainWindow(QMainWindow):
             folder = self.ctx.settings.download_dir
             message = f"儲存資料夾「{folder}」已不存在，已清除下載清單與下載紀錄共 {cleared} 筆"
             self.statusBar().showMessage(message, 20000)
+        elif forgotten := self.ctx.forget_deleted_files():
+            self.statusBar().showMessage(f"有 {forgotten} 個已下載的檔案已被刪除，已從下載清單與紀錄中移除", 20000)
         unfinished = self.ctx.queue.restore()
         if unfinished and ask:
             answer = QMessageBox.question(
