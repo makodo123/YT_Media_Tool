@@ -27,6 +27,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false  # 不把有寫入權限的 token 留在 .git/config，避免建置中執行的套件取得
 
       - uses: actions/setup-python@v6
         with:
@@ -35,10 +37,10 @@ jobs:
           cache-dependency-path: requirements*.txt
 
       - name: 安裝相依套件
-        run: python -m pip install -r requirements-dev.txt
+        run: python -m pip install --require-hashes -r requirements-lock.txt
 
       - name: 安裝 FFmpeg（整合測試使用）
-        run: choco install ffmpeg -y --no-progress
+        run: choco install ffmpeg --version 9.1.0 -y --no-progress
 
       - name: 靜態分析（ruff）
         run: python -m ruff check src tests main.py scripts
@@ -65,6 +67,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false  # 不把有寫入權限的 token 留在 .git/config，避免建置中執行的套件取得
 
       - uses: actions/setup-python@v6
         with:
@@ -75,7 +79,7 @@ jobs:
       - name: 建立 .venv 並安裝相依套件
         run: |
           python -m venv .venv
-          .venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+          .venv\Scripts\python.exe -m pip install --require-hashes -r requirements-lock.txt
 
       # 與 release.yml 相同的打包流程（只差不發佈），確保每次推送都驗證完整的發行路徑
       - name: 下載並驗證 FFmpeg（依 manifest 的 SHA256）
@@ -87,7 +91,7 @@ jobs:
         run: ./scripts/ci_run.ps1 -Title "build_exe" -Command "scripts\build_exe.bat --skip-tests"
 
       - name: 安裝 Inno Setup
-        run: choco install innosetup -y --no-progress
+        run: choco install innosetup --version 6.7.1 -y --no-progress
 
       - name: 建立安裝程式
         shell: pwsh

@@ -1,6 +1,6 @@
 # YT Media Tool 交接文件
 
-> 更新時間：2026-12-11（v2.11.5 正式版已發布，sha256 已核對；目前沒有進行中的開發）｜儲存庫：https://github.com/makodo123/YT_Media_Tool （分支 `main`，最新 commit 見 `git log`）
+> 更新時間：2026-12-14（v2.11.6 資安檢查：套件更新、雜湊鎖定檔、CI 加固已推送，等待 CI 與發布 v2.11.6-beta.1）｜儲存庫：https://github.com/makodo123/YT_Media_Tool （分支 `main`，最新 commit 見 `git log`）
 > 使用者以**繁體中文**溝通，請全程使用繁體中文回覆，說明技術選項時用淺白比喻（使用者偏好見附錄 A）。
 
 本文件分五大項：**1. 任務目標**、**2. 已完成的內容與修改的檔案**、**3. 關鍵決定與原因**、
@@ -133,6 +133,18 @@ v2.8.1 改善自動更新的使用體驗：GitHub 查詢額度用完時改用網
 **使用者決定保留所有 beta 版本，不刪除**；2026-11-30 起改為**正式版發布後自動改成草稿（隱藏）**：`release.yml` 的「隱藏已被正式版取代的預先發行版本」步驟，把版本號不超過正式版的 beta 以 `PATCH draft=true` 改成草稿（檔案保留、只有維護者看得到；比正式版新的 beta 不動；失敗不影響發布）。對已發布的正式版標籤再按一次 Run workflow（例如 `v2.11.1`）會略過打包、只執行隱藏，可用來補隱藏舊的 beta。
 
 ### 2.3 各版改了什麼、改了哪些檔（新 → 舊）
+
+**v2.11.6**（使用者：「再次以資安角度檢查文字與功能及漏洞包含套件也是檢查」）
+
+| 問題 | 處理 |
+|---|---|
+| 套件版本落後 | PyPI 比對後更新：yt-dlp 2026.12.6 → **2026.12.12**（YouTube 多項修正；ejs 仍為 0.9.0，`vendor.VERSION` 已核對）、Deno 2.9.8 → **2.9.9**（含權限檢查修正：source map 需 read 權限、fd 型 fstat/futimes 檢查路徑權限、不再暴露被移除的內部 op）、PySide6 / shiboken6 6.12.1、certifi 2026.11.20、pycryptodomex 3.24.2、websockets 17.4、charset-normalizer 3.5.3、idna 3.22、ruff 0.17.7。OSV（api.osv.dev）比對全部 29 個套件與 Deno 2.9.8 / 2.9.9：**沒有已知漏洞**。FFmpeg 9.1 為最新版（ffmpeg.org/security.html 無 9.1 之後的修正）。yt-dlp 的 Deno 沙箱參數不變（`--no-remote`、`--no-npm`、`--cached-only`、無 `--allow-*`）；`slow_down` / `self.params = params` 前提仍成立 |
+| 間接相依套件沒有固定、沒有核對雜湊 | 原本 CI / 發布 `pip install -r requirements-dev.txt`：間接相依（pyinstaller-hooks-contrib、pefile、altgraph、setuptools、packaging 等，其中 hooks-contrib 會在打包時執行）會自動抓最新版，套件來源被竄改也不會發現。新增 **`requirements-lock.txt`**（uv 產生，29 套件、602 個 SHA256，Windows / Python 3.12），windows-ci.yml、release.yml、`scripts/setup_windows.bat` 改用 `pip install --require-hashes -r requirements-lock.txt`。`tests/test_release_config.py::test_lock_file_matches_requirements` 檢查鎖定檔與 requirements*.txt、pyproject.toml 一致且每個套件都有雜湊 |
+| 有寫入權限的 token 留在 .git/config | `actions/checkout` 預設 persist-credentials，release.yml（contents: write）在 pip install、pytest、PyInstaller 執行第三方程式碼時 token 都在 `.git/config`。所有 workflow 的 checkout 加 `persist-credentials: false`（release 用 `GH_TOKEN` 環境變數呼叫 gh、mirror 用自己的 x-access-token URL，都不需要）。`test_ci_installs_hash_locked_and_pinned_tools` 守著 |
+| choco 套件未固定版本 | Inno Setup（產生安裝程式）與測試用 FFmpeg 改為 `choco install innosetup --version 6.7.1`、`ffmpeg --version 9.1.0`（皆為 CI 先前實際使用的最新版） |
+| `.ytmt_tmp` 本身是 junction 時清除會進入目標資料夾 | `clean_stale_temp_dirs` 原本只檢查 `root.is_symlink()`；Windows junction 不算 symlink，會在 junction 指向的資料夾刪除超過 12 小時的 `task_*`。新增 `_is_junction()`，root 與 task 資料夾都檢查（`test_clean_stale_temp_dirs_skips_linked_temp_root`） |
+| 文字：使用者不知道如何核對下載檔 | README「SmartScreen」常見問題補上 `Get-FileHash` 與 Releases 上 `.sha256` 比對的方法；README 開發環境說明改為鎖定檔與重新產生指令，專案架構加上 `requirements-lock.txt` |
+| 檢查過、沒有問題 | 無 `shell=True` / `eval` / `pickle` / 停用 TLS 驗證；其他下載（FFmpeg）都有 SHA256；GitHub Actions 只用官方 `actions/*`；ffmpeg-candidates / verify 為唯讀權限 |
 
 **v2.11.5**（使用者：「右下進度條怪怪的」→ 選「數字看不懂」）
 
@@ -584,7 +596,8 @@ THIRD_PARTY_NOTICES.md              第三方授權
 - `v2.11.1-beta.1` 使用者實測無誤，已以 `v2.11.1` 發布正式版（Latest，sha256 已核對）。第一次發布失敗在「建立 GitHub Release」（原因看不到：日誌需登入，註記只有 exit code 1；tag 也沒有建立）；已修改 release.yml（正式版留下的未完成草稿先刪除再發布、`gh release create` 失敗時把錯誤寫成註記），重跑成功。
 - `v2.11.2-beta.1`（22d898f）使用者安裝後實測無誤，已以 `v2.11.2` 發布正式版（Latest，sha256 已核對，beta 已自動隱藏）。
 - `v2.11.3-beta.1`（aa7bc5f）使用者安裝後實測無誤，已以 `v2.11.3` 發布正式版（53a6df1，Latest，sha256 已核對，beta 已自動隱藏，公開 Releases 頁面已確認只剩正式版）。
-- 2026-12-11：使用者回報不公開影片下載 HTTP 403 → v2.11.4 更新 yt-dlp；使用者確認 1080p 與重試 720p 都成功（720p 失敗是升級前的舊紀錄）；加上整體進度註明後以 `v2.11.5` 發布正式版（Latest，sha256 已核對，兩個 beta 已自動隱藏），**使用者安裝正式版後確認無誤**。目前沒有進行中的開發。
+- 2026-12-11：使用者回報不公開影片下載 HTTP 403 → v2.11.4 更新 yt-dlp；使用者確認 1080p 與重試 720p 都成功（720p 失敗是升級前的舊紀錄）；加上整體進度註明後以 `v2.11.5` 發布正式版（Latest，sha256 已核對，兩個 beta 已自動隱藏），**使用者安裝正式版後確認無誤**。
+- **進行中：v2.11.6（資安檢查：套件更新、雜湊鎖定檔、CI 加固、junction 檢查）已推送，等 Windows CI 通過後請使用者以 tag `v2.11.6-beta.1` 發布**；實測重點：一般影片與 MP3 下載、YouTube 下載照常；實測無誤後再發 `v2.11.6`。
 - v2.9.0 正式版已發布，使用者實測下載無誤（beta.1 與正式版皆是）。
 - v2.8.2 正式版已發布，使用者實測下載無誤（beta.1 與正式版皆是）。
 - v2.8.1 正式版已發布，使用者從 v2.8.0 **自動更新**到 v2.8.1 成功，實測無誤。
@@ -727,6 +740,7 @@ THIRD_PARTY_NOTICES.md              第三方授權
   ```
 - 介面改動後用 offscreen 截圖自行檢查（例如建立 `MainWindow` / 對話框後 `widget.grab().save(...)`）。
 - 不要叫使用者發布，直到該 commit 的 Windows CI 兩個工作都 success。
+- **更新任何套件後要重新產生 `requirements-lock.txt`**（README「開發環境」有指令；測試會檢查一致）。CI 與發布一律 `--require-hashes`，不要改回 `-r requirements-dev.txt`。
 - **每次發布前、每次「使用者角度檢查」時都要比對 yt-dlp 是否最新**（2026-12-11 教訓：v2.11.2、v2.11.3 發布時 yt-dlp 2026.11.23 已有 YouTube 修正卻沒更新，使用者下載出現 HTTP 403 才發現；使用者選擇不加自動檢查，改由這個步驟負責）：
   ```bash
   grep -E '^yt-dlp' requirements.txt

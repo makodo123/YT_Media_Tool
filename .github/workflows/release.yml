@@ -37,6 +37,8 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false  # 不把有寫入權限的 token 留在 .git/config，避免建置中執行的套件取得
 
       - name: 決定版本標籤
         shell: pwsh
@@ -93,11 +95,11 @@ jobs:
         if: env.RELEASE_EXISTS != 'true'
         run: |
           python -m venv .venv
-          .venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+          .venv\Scripts\python.exe -m pip install --require-hashes -r requirements-lock.txt
 
       - name: 安裝 FFmpeg（測試使用；打包則使用 manifest 固定並驗證 SHA256 的版本）
         if: env.RELEASE_EXISTS != 'true'
-        run: choco install ffmpeg -y --no-progress
+        run: choco install ffmpeg --version 9.1.0 -y --no-progress
 
       - name: 執行 pytest
         if: env.RELEASE_EXISTS != 'true'
@@ -121,7 +123,7 @@ jobs:
 
       - name: 安裝 Inno Setup
         if: env.RELEASE_EXISTS != 'true'
-        run: choco install innosetup -y --no-progress
+        run: choco install innosetup --version 6.7.1 -y --no-progress
 
       - name: 建立安裝程式
         if: env.RELEASE_EXISTS != 'true'

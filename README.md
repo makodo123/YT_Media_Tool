@@ -167,6 +167,8 @@ AI 助理帶入**這些頻道**的影片時會直接加入佇列開始下載，�
 
 因為程式沒有購買數位簽章，Windows 不認得它。確認是從本專案的 Releases 下載後，按「其他資訊」→「仍要執行」即可。
 
+若想確認檔案下載後沒有被改過：在 PowerShell 執行 `Get-FileHash 檔名`（例如 `Get-FileHash .\YT_Media_Tool-<版本>-win64-setup.exe`），顯示的 Hash 應與 Releases 頁面上同名 `.sha256` 檔案內的值相同（英文大小寫不影響）。程式內的「檢查新版本」會自動做這項核對。
+
 ### YouTube 要求「登入以確認不是機器人」
 
 在部分網路環境（例如 VPN、公司網路、部分 ISP）或短時間內大量下載時，YouTube 可能要求登入驗證，任務會失敗並顯示此訊息。
@@ -285,7 +287,13 @@ winget install -e --id Git.Git
 scripts\setup_windows.bat
 ```
 
-此步驟會建立 `.venv` 虛擬環境，並安裝 `requirements-dev.txt` 中的套件（全部固定版本）。需要網路連線，約需數分鐘。
+此步驟會建立 `.venv` 虛擬環境，並依 `requirements-lock.txt` 安裝套件：所有套件（包括間接相依的）都固定版本並核對 SHA256，下載到的檔案與鎖定檔不符就停止安裝。需要網路連線，約需數分鐘。
+
+更新套件時先修改 `requirements.txt` / `requirements-dev.txt` 與 `pyproject.toml`，再重新產生鎖定檔（`tests/test_release_config.py` 會檢查三者一致）：
+
+```bash
+uv pip compile requirements-dev.txt --python-version 3.12 --python-platform x86_64-pc-windows-msvc --generate-hashes -o requirements-lock.txt
+```
 
 #### 步驟 4：啟動程式
 
@@ -418,6 +426,7 @@ scripts\build_installer.bat
 YT_Media_Tool/
 ├── main.py                         啟動檔（開發與 PyInstaller 共用）
 ├── requirements.txt / requirements-dev.txt / pyproject.toml
+├── requirements-lock.txt           含 SHA256 的完整鎖定檔（CI、發布、setup_windows.bat 用它安裝）
 ├── handoff.md                      開發交接文件（目前狀態、關鍵決定、注意事項）
 ├── src/yt_media_tool/
 │   ├── app.py                      進入點：日誌、單一執行個體鎖、Qt 中文翻譯、主視窗、--smoke-test、--mcp

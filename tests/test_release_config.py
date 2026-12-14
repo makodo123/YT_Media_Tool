@@ -48,6 +48,45 @@ def test_release_recovers_from_half_created_release():
     assert "::error title=建立 Release 失敗::" in create
 
 
+def _pins(path: Path) -> dict[str, str]:
+    pins = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if m := re.match(r"^([A-Za-z0-9_.\-]+)(?:\[[^\]]*\])?==([^\s;\\]+)", line):
+            pins[re.sub(r"[-_.]+", "-", m.group(1)).lower()] = m.group(2)
+    return pins
+
+
+def test_lock_file_matches_requirements():
+    """requirements-lock.txt（含 SHA256）必須與 requirements*.txt 的固定版本一致，且每個套件都有雜湊。"""
+    lock = _pins(ROOT / "requirements-lock.txt")
+    for name in ("requirements.txt", "requirements-dev.txt"):
+        for pkg, version in _pins(ROOT / name).items():
+            assert lock.get(pkg) == version, f"{name} 的 {pkg}=={version} 與鎖定檔不同，請重新產生鎖定檔"
+    blocks = re.split(r"\n(?=[A-Za-z])", (ROOT / "requirements-lock.txt").read_text(encoding="utf-8"))
+    for block in blocks:
+        if re.match(r"^[A-Za-z]", block):
+            assert "--hash=sha256:" in block, block.splitlines()[0]
+    pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    for spec in pyproject["project"]["dependencies"] + pyproject["project"]["optional-dependencies"]["dev"]:
+        m = re.match(r"^([A-Za-z0-9_.\-]+)(?:\[[^\]]*\])?==(.+)$", spec)
+        assert m, spec
+        assert lock.get(re.sub(r"[-_.]+", "-", m.group(1)).lower()) == m.group(2), spec
+
+
+def test_ci_installs_hash_locked_and_pinned_tools():
+    """供應鏈：CI 與發布只用含雜湊的鎖定檔安裝套件、固定 choco 套件版本、不在 .git/config 留下 token。"""
+    for name in ("windows-ci.yml", "release.yml"):
+        text = (ROOT / ".github" / "workflows" / name).read_text(encoding="utf-8")
+        installs = re.findall(r"pip install [^\n]*", text)
+        assert installs and all("--require-hashes -r requirements-lock.txt" in line for line in installs), name
+        assert all("--version " in line for line in re.findall(r"choco install [^\n]*", text)), name
+    for path in (ROOT / ".github" / "workflows").glob("*.yml"):
+        text = path.read_text(encoding="utf-8")
+        assert text.count("actions/checkout@") == text.count("persist-credentials: false"), path.name
+    setup = (ROOT / "scripts" / "setup_windows.bat").read_text(encoding="utf-8")
+    assert "--require-hashes -r requirements-lock.txt" in setup and "-r requirements-dev.txt" not in setup
+
+
 def test_ffmpeg_manifest_has_matching_mirror():
     """原始的每日建置約兩週後會被刪除：manifest 必須有同檔名的副本網址，且 fetch_ffmpeg.ps1 會改用副本並核對 SHA256。"""
     import json

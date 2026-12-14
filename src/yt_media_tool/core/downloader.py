@@ -756,6 +756,11 @@ def describe_result(media: MediaInfo, media_format: MediaFormat, quality: str, s
     return selection
 
 
+def _is_junction(path: Path) -> bool:
+    """Windows 的目錄連接（junction）：Path.is_symlink() 不會判定為捷徑，需另外檢查。"""
+    return getattr(os.path, "isjunction", lambda _p: False)(path)
+
+
 def _newest_mtime(folder: Path) -> float:
     newest = folder.stat().st_mtime
     for root, dirs, files in os.walk(folder, followlinks=False):
@@ -787,15 +792,15 @@ def clean_stale_temp_dirs(folders: Iterable[str | Path], max_age: float = STALE_
             continue
         seen.add(key)
         try:
-            if not root.is_dir() or root.is_symlink():
-                continue
+            if not root.is_dir() or root.is_symlink() or _is_junction(root):
+                continue  # .ytmt_tmp 本身是捷徑（例如被換成指向其他資料夾的 junction）時不處理
             entries = list(root.iterdir())
         except OSError:
             continue  # 例如網路磁碟或隨身碟沒有連線
         for entry in entries:
             try:
                 if (not _TASK_DIR_NAME.match(entry.name) or entry.is_symlink() or not entry.is_dir()
-                        or getattr(os.path, "isjunction", lambda _p: False)(entry)):
+                        or _is_junction(entry)):
                     continue
                 if now - _newest_mtime(entry) < max_age:
                     continue

@@ -16,7 +16,7 @@ if not exist ".venv\Scripts\python.exe" (
 )
 ".venv\Scripts\python.exe" -m pip install --upgrade pip
 if errorlevel 1 goto fail
-".venv\Scripts\python.exe" -m pip install -r requirements-dev.txt
+".venv\Scripts\python.exe" -m pip install --require-hashes -r requirements-lock.txt
 if errorlevel 1 goto fail
 
 echo.

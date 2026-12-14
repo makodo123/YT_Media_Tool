@@ -437,3 +437,34 @@ def test_clean_stale_temp_dirs_only_removes_old_task_folders(tmp_path):
     shutil.rmtree(other)
     assert clean_stale_temp_dirs([tmp_path], now=now) == 1
     assert not root.exists() and user_file.read_bytes() == b"keep"
+
+
+def test_clean_stale_temp_dirs_skips_linked_temp_root(tmp_path, monkeypatch):
+    """.ytmt_tmp 本身是捷徑（symlink / Windows junction）時不進去刪，避免刪到捷徑指向的其他資料夾。"""
+    import os
+    import time
+
+    from yt_media_tool.core import downloader
+    from yt_media_tool.core.downloader import STALE_TEMP_SECONDS, clean_stale_temp_dirs
+
+    old = time.time() - STALE_TEMP_SECONDS - 60
+    elsewhere = tmp_path / "elsewhere"
+    victim = elsewhere / "task_1_0123abcd"
+    victim.mkdir(parents=True)
+    (victim / "keep.txt").write_bytes(b"keep")
+    for p in (victim / "keep.txt", victim):
+        os.utime(p, (old, old))
+
+    folder = tmp_path / "downloads"
+    folder.mkdir()
+    (folder / TEMP_ROOT_NAME).symlink_to(elsewhere, target_is_directory=True)
+    assert clean_stale_temp_dirs([folder]) == 0 and victim.exists()
+
+    # junction：Path.is_symlink() 判斷不出來（Linux 無法建立，以 isjunction 模擬）
+    real = tmp_path / "real"
+    (real / TEMP_ROOT_NAME).mkdir(parents=True)
+    task = real / TEMP_ROOT_NAME / "task_2_89abcdef"
+    task.mkdir()
+    os.utime(task, (old, old))
+    monkeypatch.setattr(downloader.os.path, "isjunction", lambda p: Path(p).name == TEMP_ROOT_NAME, raising=False)
+    assert clean_stale_temp_dirs([real]) == 0 and task.exists()
