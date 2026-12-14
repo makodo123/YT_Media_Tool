@@ -123,6 +123,7 @@
 | F2 | F1 狀態下於設定指定 FFmpeg 資料夾 | 「檢查 FFmpeg」顯示找到版本；之後可正常下載 |
 | F3 | 刪除 `_internal\deno` 後啟動 | 顯示 Deno 警示；記錄下載是否仍可進行與可用格式差異 |
 | F4 | 以 `winget install --id Gyan.FFmpeg -e` 安裝後重新啟動 F1 版本 | 偵測到「系統 PATH」中的 FFmpeg |
+| F5 | 「說明 → 開啟記錄檔資料夾」 | 檔案總管開啟 `%LOCALAPPDATA%\YT_Media_Tool\logs`，內有 `yt_media_tool.log`；狀態列提示可把它提供給開發者 |
 
 ## G. 升級
 

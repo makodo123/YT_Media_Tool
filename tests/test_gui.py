@@ -772,6 +772,17 @@ def test_playlist_tasks_show_titles_before_download(window, qtbot, monkeypatch):
     assert seen_destination == [str(Path(window.folder_edit.text()))]
 
 
+def test_help_menu_opens_log_folder(window, monkeypatch):
+    from yt_media_tool.utils import paths, system_open
+
+    opened = []
+    monkeypatch.setattr(system_open, "open_folder", lambda folder: opened.append(folder) or True)
+    help_menu = next(a.menu() for a in window.menuBar().actions() if a.text().startswith("說明"))
+    assert window.log_folder_action in help_menu.actions()
+    window.log_folder_action.trigger()
+    assert opened == [paths.log_dir()] and opened[0].name == "logs"
+
+
 def test_reveal_waiting_task_opens_nearest_existing_folder(window, tmp_path, monkeypatch):
     from yt_media_tool.core.task_models import DownloadTask
     from yt_media_tool.utils import system_open

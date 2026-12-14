@@ -212,7 +212,7 @@ AI 助理帶入**這些頻道**的影片時會直接加入佇列開始下載，�
 | 項目 | 位置 |
 |---|---|
 | 設定、下載佇列與歷史紀錄 | `%LOCALAPPDATA%\YT_Media_Tool\yt_media_tool.sqlite3` |
-| 日誌（每個檔案 2 MB，保留 5 份） | `%LOCALAPPDATA%\YT_Media_Tool\logs\yt_media_tool.log`（AI 助理的日誌為同資料夾的 `mcp.log`） |
+| 日誌（每個檔案 2 MB，保留 5 份） | `%LOCALAPPDATA%\YT_Media_Tool\logs\yt_media_tool.log`（AI 助理的日誌為同資料夾的 `mcp.log`）；可從「說明 → 開啟記錄檔資料夾」直接打開 |
 | 預設下載資料夾 | 「下載」資料夾中的 `YT_Media_Tool` |
 | 下載中的暫存檔 | 下載資料夾中隱藏的 `.ytmt_tmp` 資料夾（下載完成、失敗或取消時會自動刪除；停電或強制結束時留下的，下次開啟程式時清除） |
 | 自動更新下載的安裝程式 | `%LOCALAPPDATA%\YT_Media_Tool\updates`（只保留最新一份） |

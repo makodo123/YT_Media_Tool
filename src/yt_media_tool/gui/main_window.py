@@ -49,7 +49,7 @@ from yt_media_tool.gui.update_dialog import UpdateDialog, UpdateView
 from yt_media_tool.gui.workers import BackgroundJob
 from yt_media_tool.storage.settings import AppSettings
 from yt_media_tool.utils.paths import replace_path_prefix, sanitize_filename
-from yt_media_tool.utils import system_open
+from yt_media_tool.utils import paths, system_open
 
 log = logging.getLogger(__name__)
 
@@ -186,6 +186,10 @@ class MainWindow(QMainWindow):
         check_update = QAction("檢查新版本…", self)
         check_update.triggered.connect(lambda: self.check_for_updates(manual=True))
         help_menu.addAction(check_update)
+        self.log_folder_action = QAction("開啟記錄檔資料夾", self)
+        self.log_folder_action.setStatusTip("下載失敗需要回報問題時，可把其中的 yt_media_tool.log 提供給開發者")
+        self.log_folder_action.triggered.connect(self.open_log_folder)
+        help_menu.addAction(self.log_folder_action)
         about = QAction("關於", self)
         about.triggered.connect(self._show_about)
         help_menu.addAction(about)
@@ -1319,6 +1323,15 @@ class MainWindow(QMainWindow):
         while not folder.is_dir() and folder.parent != folder:
             folder = folder.parent
         self._open_folder(str(folder if folder.is_dir() else task.output_dir))
+
+    def open_log_folder(self) -> None:
+        """開啟記錄檔所在的資料夾（%LOCALAPPDATA%\\YT_Media_Tool\\logs）。"""
+        try:
+            folder = paths.log_dir()
+        except OSError as exc:
+            QMessageBox.warning(self, "開啟記錄檔資料夾", f"無法開啟記錄檔資料夾：\n{exc}")
+            return
+        self._open_folder(str(folder))
 
     def _open_folder(self, folder: str) -> None:
         if not system_open.open_folder(Path(folder)):
