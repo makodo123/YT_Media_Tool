@@ -46,6 +46,9 @@ log = logging.getLogger(__name__)
 TEMP_ROOT_NAME = ".ytmt_tmp"
 _TASK_DIR_NAME = re.compile(r"^task_\d+_[0-9a-f]{8}$")
 STALE_TEMP_SECONDS = 12 * 3600
+# 下載途中被 YouTube 拒絕（403）時，自動重新取得下載連結並從中斷處繼續的次數與等待秒數（第 n 次等 n 倍）
+FORBIDDEN_REFRESHES = 2
+FORBIDDEN_RETRY_DELAY = 3.0
 MIN_FREE_BYTES = 200 * 1024 * 1024  # 無法預估檔案大小時，至少需保留的空間
 DOWNLOAD_PROGRESS_SHARE = 95.0  # 下載階段佔整體進度的比例，其餘為後處理
 
@@ -86,6 +89,10 @@ class CancelToken:
     def raise_if_cancelled(self) -> None:
         if self._event.is_set():
             raise DownloadCancelledError(self.reason)
+
+    def wait(self, seconds: float) -> bool:
+        """等待指定秒數，期間被取消會立即返回；回傳是否已取消。"""
+        return self._event.wait(seconds)
 
 
 class _HookCancelled(_YtdlpDownloadCancelled):
@@ -478,8 +485,33 @@ class Downloader:
                                        title=title, actual_quality=actual))
             self._check_disk_space(info, task, output_dir)
 
-            produced, source_kbps = self._run_download(task, info, tools, logger, token, on_progress, temp_dir,
-                                                       cookie_options, prefs, clip)
+            refreshes = 0
+            while True:
+                try:
+                    produced, source_kbps = self._run_download(task, info, tools, logger, token, on_progress,
+                                                               temp_dir, cookie_options, prefs, clip)
+                    break
+                except yt_dlp.utils.DownloadError as exc:
+                    if token.cancelled or refreshes >= FORBIDDEN_REFRESHES or not _is_forbidden(exc):
+                        raise
+                    # 下載途中 YouTube 拒絕（403）：下載連結失效或被暫時拒絕。重新取得連結後，yt-dlp 會從
+                    # 暫存資料夾中下載到一半的 .part 檔接著下載（continuedl），不必從頭開始
+                    refreshes += 1
+                    log.warning("任務 %s 下載途中被 YouTube 拒絕（403），重新取得下載連結（第 %d 次）",
+                                task.id, refreshes)
+                    stage = f"連線被 YouTube 中斷，重新連線後從中斷處繼續（第 {refreshes} 次）"
+                    on_progress(ProgressUpdate(TaskStatus.DOWNLOADING, speed=None, eta=None, stage=stage))
+                    token.wait(FORBIDDEN_RETRY_DELAY * refreshes)
+                    token.raise_if_cancelled()
+                    with self._ydl_factory(info_opts) as ydl:
+                        fresh = ydl.extract_info(task.url, download=False)
+                    token.raise_if_cancelled()
+                    if not fresh:
+                        raise
+                    for key in ("track", "artist", "artists"):  # 保留整理後的歌曲資訊
+                        if key in info:
+                            fresh[key] = info[key]
+                    info = fresh
             token.raise_if_cancelled()
             if task.media_format is MediaFormat.MP3 and source_kbps and "未知" in actual:
                 actual = describe_mp3(task.quality, source_kbps)
@@ -814,6 +846,11 @@ def clean_stale_temp_dirs(folders: Iterable[str | Path], max_age: float = STALE_
         except OSError:
             pass
     return removed
+
+
+def _is_forbidden(exc: BaseException) -> bool:
+    """yt-dlp 下載影片資料時收到 HTTP 403（下載連結失效或被暫時拒絕）。"""
+    return "HTTP Error 403" in str(exc)
 
 
 def _make_task_dir(path: Path, attempts: int = 15) -> None:

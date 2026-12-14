@@ -1,6 +1,6 @@
 # YT Media Tool 交接文件
 
-> 更新時間：2026-12-14（v2.12.0-beta.2 已發布，sha256 已核對，等待使用者實測）｜儲存庫：https://github.com/makodo123/YT_Media_Tool （分支 `main`，最新 commit 見 `git log`）
+> 更新時間：2026-12-14（v2.12.0-beta.2 實測回報兩部 1080p 下載到 91% 時 HTTP 403 失敗 → 已加入自動重新連線並從中斷處繼續，等待 CI 與發布 v2.12.0-beta.3）｜儲存庫：https://github.com/makodo123/YT_Media_Tool （分支 `main`，最新 commit 見 `git log`）
 > 使用者以**繁體中文**溝通，請全程使用繁體中文回覆，說明技術選項時用淺白比喻（使用者偏好見附錄 A）。
 
 本文件分五大項：**1. 任務目標**、**2. 已完成的內容與修改的檔案**、**3. 關鍵決定與原因**、
@@ -70,7 +70,7 @@ v2.8.1 改善自動更新的使用體驗：GitHub 查詢額度用完時改用網
 
 | 版本 | commit | 狀態 |
 |---|---|---|
-| v2.12.0-beta.2 | 26d2566 | 預先發行；beta.1 回饋修正：整體進度只算這一批、開啟時移除檔案已被刪除的已完成項目；setup.exe 109.4 MB（`7306f56b…95ec40c5`）、zip 148.9 MB（`42e3873c…64fee42`），sha256 已核對；**等待使用者實測** |
+| v2.12.0-beta.2 | 26d2566 | 預先發行；beta.1 回饋修正：整體進度只算這一批、開啟時移除檔案已被刪除的已完成項目；setup.exe 109.4 MB（`7306f56b…95ec40c5`）、zip 148.9 MB（`42e3873c…64fee42`），sha256 已核對；使用者實測：清單清理正常，回報下載途中 403 → beta.3 |
 | v2.12.0-beta.1 | bcd11de | 預先發行；儲存資料夾被刪除時清除下載清單與紀錄＋v2.11.6 資安更新；setup.exe 109.4 MB（`963d26a3…f4587354`）、zip 148.9 MB（`69636271…a4c820`），sha256 已核對；使用者實測回饋兩點，修正後發 beta.2 |
 | v2.11.6-beta.1 | d09f1f2 | 預先發行；資安檢查：yt-dlp 2026.12.12、Deno 2.9.9、PySide6 6.12.1 等更新，雜湊鎖定檔、CI 加固、junction 檢查；setup.exe 109.4 MB（`dab3188e…bae2b753`）、zip 148.9 MB（`44830724…5b31c1b8d`），sha256 已核對；未回報實測，內容併入 v2.12.0 |
 | **v2.11.5** | 6216f47 | **正式版（Latest）**；程式碼同 v2.11.5-beta.1（之後只改 handoff）；含 v2.11.4 的 yt-dlp 2026.12.6 修正 403；setup.exe 108.5 MB（`d6997e60…b10309f3`）、zip 147.5 MB（`dd5f3b4f…3f00a350`），sha256 已核對；**使用者安裝後確認無誤** |
@@ -144,6 +144,7 @@ v2.8.1 改善自動更新的使用體驗：GitHub 查詢額度用完時改用網
 | 儲存資料夾被刪除時清除紀錄 | `AppContext.reset_if_download_dir_missing()`：設定的 `download_dir` 不存在時 `Database.clear_tasks_and_history()`（同一交易刪 download_tasks 與 download_history）並清空播放清單批次（`playlist_files.SETTING_KEY`）；**設定保留**（含儲存資料夾位置、白名單等）。`MainWindow.restore_queue()` 在 `queue.restore()` 之前呼叫，所以不會跳出「恢復未完成的佇列」；清除時狀態列顯示 20 秒說明。安全措施：路徑不是絕對路徑、或 `Path(folder.anchor)` 不存在（隨身碟拔掉、網路磁碟沒連線）時不清除；不刪任何檔案，只刪資料庫紀錄。MCP 模式不呼叫。測試：`test_context_clears_records_when_download_folder_deleted`、`test_restore_queue_clears_records_when_download_folder_deleted`（另修正 `test_restore_queue_on_restart` 設定存在的資料夾）。Windows 手動測試 E4a、E4b |
 | beta.1 使用者回饋 1：「總進度條應該是目前下載數量的百分比，怎麼會把完成下載也算進去」（之前完成 7 部、下載中 2 部顯示 78%） | `QueueManager` 新增 `_batch`（這一批的任務 id）：`add_tasks` / `retry` 時若佇列閒置（沒有其他等待或進行中的任務）先清空再加入（`_join_batch`）；`restore()` 時為恢復的等待中任務；`remove` / `clear_completed` 移除。`progress()` 的 `percent` 只算 batch 中非失敗 / 取消的任務，新增 `batch_size`、`batch_failed`、`batch_cancelled`。GUI：batch 為空時顯示「目前沒有下載」，「不計失敗 N 筆」改用 batch 內的數量。測試 `test_overall_progress_counts_only_current_batch` |
 | beta.1 使用者回饋 2：「資料夾只有兩個但播放清單卻沒刪除」（使用者刪了檔案但資料夾還在，清單仍列出已完成的影片） | `Database.forget_completed_files(is_gone)`：刪除 download_tasks 與 download_history 中 status=completed 且檔案確定已被刪除的列；`app_context._file_is_gone()`：絕對路徑、`Path(anchor)` 存在（磁碟在）、檔案不存在。`AppContext.forget_deleted_files()` 在 `restore_queue()` 中、資料夾不存在的檢查之後呼叫（資料夾被刪除時已全部清除，不重複）；狀態列說明移除筆數。失敗 / 取消 / 等待中的任務保留。只在開啟時檢查 |
+| beta.2 使用者回報：兩部 1080p（549 MB / 294 MB）同時下載，都在約 91% 時 `unable to download video data: HTTP Error 403: Forbidden` 失敗 | 下載途中的 403（下載連結失效或 YouTube 暫時拒絕）yt-dlp 不會重試，而原本失敗就刪暫存資料夾，按重試要從頭下載。`Downloader.download()` 在 `_run_download` 外加迴圈：`DownloadError` 含「HTTP Error 403」且未取消時，最多 `FORBIDDEN_REFRESHES=2` 次：等 `FORBIDDEN_RETRY_DELAY×n` 秒（`CancelToken.wait()` 可被取消打斷）、用 `info_opts` 重新 `extract_info` 取得新連結（保留整理後的 track / artist），再以**同一個暫存資料夾**呼叫 `_run_download`，yt-dlp 依 `continuedl` 從 `media.f<id>.<ext>.part` 接著下載（已完成的單一格式檔會被略過）。其他錯誤（404 等）、取得資訊階段的 403 不自動重試。狀態欄顯示「連線被 YouTube 中斷，重新連線後從中斷處繼續（第 n 次）」。`errors.py` 的 403 說明改為「已自動重新連線…請過幾分鐘再按重試，或把同時下載數量調低」。測試 `test_forbidden_*`（3 個）。無法在雲端重現 YouTube 403，需使用者實測 C10b |
 | 版本 | 新功能升 minor：2.11.6 → 2.12.0；RELEASE_NOTES 的 v2.12.0 段落含 v2.11.6 的安全性更新（v2.11.6 不發正式版） |
 
 **v2.11.6**（使用者：「再次以資安角度檢查文字與功能及漏洞包含套件也是檢查」）
@@ -610,7 +611,7 @@ THIRD_PARTY_NOTICES.md              第三方授權
 - `v2.11.3-beta.1`（aa7bc5f）使用者安裝後實測無誤，已以 `v2.11.3` 發布正式版（53a6df1，Latest，sha256 已核對，beta 已自動隱藏，公開 Releases 頁面已確認只剩正式版）。
 - 2026-12-11：使用者回報不公開影片下載 HTTP 403 → v2.11.4 更新 yt-dlp；使用者確認 1080p 與重試 720p 都成功（720p 失敗是升級前的舊紀錄）；加上整體進度註明後以 `v2.11.5` 發布正式版（Latest，sha256 已核對，兩個 beta 已自動隱藏），**使用者安裝正式版後確認無誤**。
 - v2.11.6（資安檢查：套件更新、雜湊鎖定檔、CI 加固、junction 檢查）已發布 `v2.11.6-beta.1`（d09f1f2；Windows CI 49209906259、FFmpeg 驗證 / 副本皆 success；release run 49210901522），4 個附件與 sha256 已核對；使用者尚未回報實測就提出新功能，**改為併入 v2.12.0，不發 v2.11.6 正式版**。
-- **進行中：v2.12.0（儲存資料夾被刪除時清除下載清單與紀錄 + v2.11.6 資安更新）已發布 `v2.12.0-beta.1`（bcd11de；CI 49213021543、release run 49213963682）；使用者實測回饋兩點（整體進度、已刪除檔案仍在清單）已修正，版本維持 2.12.0，**已發布 `v2.12.0-beta.2`（26d2566；CI 49215878763、release run 49216797876），4 個附件與 sha256 已核對，等待使用者實測**；實測重點：E4a（刪除下載資料夾後重開）、E4c（刪除部分檔案後重開）、C10a（整體進度只算這一批）、一般影片與 MP3 下載；實測無誤後再發 `v2.12.0`。
+- **進行中：v2.12.0（儲存資料夾被刪除時清除下載清單與紀錄 + v2.11.6 資安更新）已發布 `v2.12.0-beta.1`（bcd11de；CI 49213021543、release run 49213963682）；使用者實測回饋兩點（整體進度、已刪除檔案仍在清單）已修正，版本維持 2.12.0，已發布 `v2.12.0-beta.2`（26d2566；CI 49215878763、release run 49216797876）；使用者實測：清單清理正常，但兩部 1080p 下載到 91% 時 403 失敗 → 加入自動重新連線並從中斷處繼續，**等 Windows CI 通過後請使用者以 tag `v2.12.0-beta.3` 發布**；實測重點：E4a（刪除下載資料夾後重開）、E4c（刪除部分檔案後重開）、C10a（整體進度只算這一批）、C10b（403 後從中斷處繼續）、一般影片與 MP3 下載；實測無誤後再發 `v2.12.0`。
 - v2.9.0 正式版已發布，使用者實測下載無誤（beta.1 與正式版皆是）。
 - v2.8.2 正式版已發布，使用者實測下載無誤（beta.1 與正式版皆是）。
 - v2.8.1 正式版已發布，使用者從 v2.8.0 **自動更新**到 v2.8.1 成功，實測無誤。

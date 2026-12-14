@@ -468,3 +468,68 @@ def test_clean_stale_temp_dirs_skips_linked_temp_root(tmp_path, monkeypatch):
     os.utime(task, (old, old))
     monkeypatch.setattr(downloader.os.path, "isjunction", lambda p: Path(p).name == TEMP_ROOT_NAME, raising=False)
     assert clean_stale_temp_dirs([real]) == 0 and task.exists()
+
+
+def test_forbidden_mid_download_refreshes_link_and_resumes(tmp_path, monkeypatch):
+    """使用者回報：下載到 91% 時 YouTube 回 403 而失敗。自動重新取得下載連結，用同一個暫存資料夾
+    （下載到一半的 .part 檔）接著下載，不從頭開始。"""
+    import yt_dlp
+
+    monkeypatch.setattr(downloader_mod, "FORBIDDEN_RETRY_DELAY", 0)
+    homes: list[str] = []
+    calls = {"n": 0}
+
+    def on_download(ydl):
+        calls["n"] += 1
+        homes.append(ydl.params["paths"]["home"])
+        if calls["n"] == 1:
+            raise yt_dlp.utils.DownloadError("ERROR: unable to download video data: HTTP Error 403: Forbidden")
+
+    stages: list[str] = []
+    d = make_downloader(on_download=on_download)
+    result = d.download(make_task(tmp_path), CancelToken(), lambda u: stages.append(u.stage))
+    assert result.output_path.is_file() and calls["n"] == 2
+    assert len(homes) == 2 and homes[0] == homes[1]  # 同一個暫存資料夾：yt-dlp 從 .part 檔接著下載
+    assert any("從中斷處繼續" in s for s in stages)
+    assert not (tmp_path / TEMP_ROOT_NAME).exists()  # 成功後暫存資料夾照常清除
+
+
+def test_forbidden_gives_up_after_limited_refreshes(tmp_path, monkeypatch):
+    import yt_dlp
+
+    monkeypatch.setattr(downloader_mod, "FORBIDDEN_RETRY_DELAY", 0)
+    calls = {"n": 0}
+
+    def always_forbidden(ydl):
+        calls["n"] += 1
+        raise yt_dlp.utils.DownloadError("ERROR: unable to download video data: HTTP Error 403: Forbidden")
+
+    with pytest.raises(yt_dlp.utils.DownloadError, match="403"):
+        make_downloader(on_download=always_forbidden).download(make_task(tmp_path), CancelToken(), lambda u: None)
+    assert calls["n"] == 1 + downloader_mod.FORBIDDEN_REFRESHES
+    assert not (tmp_path / TEMP_ROOT_NAME).exists()  # 最後失敗時仍清除暫存檔
+
+    # 其他錯誤（例如 404）不自動重試
+    calls["n"] = 0
+
+    def not_found(ydl):
+        calls["n"] += 1
+        raise yt_dlp.utils.DownloadError("ERROR: HTTP Error 404: Not Found")
+
+    with pytest.raises(yt_dlp.utils.DownloadError):
+        make_downloader(on_download=not_found).download(make_task(tmp_path), CancelToken(), lambda u: None)
+    assert calls["n"] == 1
+
+
+def test_forbidden_retry_stops_when_cancelled(tmp_path, monkeypatch):
+    import yt_dlp
+
+    monkeypatch.setattr(downloader_mod, "FORBIDDEN_RETRY_DELAY", 0)
+    token = CancelToken()
+
+    def forbidden_then_cancel(ydl):
+        token.cancel("user")
+        raise yt_dlp.utils.DownloadError("ERROR: unable to download video data: HTTP Error 403: Forbidden")
+
+    with pytest.raises(DownloadCancelledError):
+        make_downloader(on_download=forbidden_then_cancel).download(make_task(tmp_path), token, lambda u: None)
