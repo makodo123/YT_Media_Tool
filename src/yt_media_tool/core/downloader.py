@@ -47,7 +47,7 @@ TEMP_ROOT_NAME = ".ytmt_tmp"
 _TASK_DIR_NAME = re.compile(r"^task_\d+_[0-9a-f]{8}$")
 STALE_TEMP_SECONDS = 12 * 3600
 # 下載途中被 YouTube 拒絕（403）時，自動重新取得下載連結並從中斷處繼續的次數與等待秒數（第 n 次等 n 倍）
-FORBIDDEN_REFRESHES = 2
+FORBIDDEN_REFRESHES = 3  # 第 1、2 次從中斷處繼續；同一格式被拒 2 次後改用其他格式
 FORBIDDEN_RETRY_DELAY = 3.0
 MIN_FREE_BYTES = 200 * 1024 * 1024  # 無法預估檔案大小時，至少需保留的空間
 DOWNLOAD_PROGRESS_SHARE = 95.0  # 下載階段佔整體進度的比例，其餘為後處理
@@ -486,14 +486,21 @@ class Downloader:
             self._check_disk_space(info, task, output_dir)
 
             refreshes = 0
+            failures: dict[str, int] = {}  # 被 403 拒絕的格式 → 次數
             while True:
+                finished: set[str] = set()
                 try:
                     produced, source_kbps = self._run_download(task, info, tools, logger, token, on_progress,
-                                                               temp_dir, cookie_options, prefs, clip)
+                                                               temp_dir, cookie_options, prefs, clip, finished)
                     break
                 except yt_dlp.utils.DownloadError as exc:
                     if token.cancelled or refreshes >= FORBIDDEN_REFRESHES or not _is_forbidden(exc):
                         raise
+                    failed_format = _first_unfinished_format(info, finished)
+                    if failed_format:
+                        failures[failed_format] = failures.get(failed_format, 0) + 1
+                    log.warning("任務 %s 的格式 %s 被 YouTube 拒絕（403；已完成：%s）", task.id,
+                                failed_format or "?", ", ".join(sorted(finished)) or "無")
                     # 下載途中 YouTube 拒絕（403）：下載連結失效或被暫時拒絕。重新取得連結後，yt-dlp 會從
                     # 暫存資料夾中下載到一半的 .part 檔接著下載（continuedl），不必從頭開始
                     refreshes += 1
@@ -511,6 +518,15 @@ class Downloader:
                     for key in ("track", "artist", "artists"):  # 保留整理後的歌曲資訊
                         if key in info:
                             fresh[key] = info[key]
+                    # 同一個格式（常見是影片下載完後的音訊）連續被拒：換一個格式。下載時 yt-dlp 會依格式條件
+                    # 從剩下的格式重新挑選，已下載完成的另一個分段（例如影片）仍可沿用
+                    banned = {fid for fid, n in failures.items() if n >= 2}
+                    if banned and fresh.get("formats"):
+                        remaining = [f for f in fresh["formats"] if str(f.get("format_id")) not in banned]
+                        if remaining:
+                            log.warning("任務 %s 改用其他格式（略過 %s）", task.id, ", ".join(sorted(banned)))
+                            fresh["formats"] = remaining
+                            fresh.pop("requested_formats", None)
                     info = fresh
             token.raise_if_cancelled()
             if task.media_format is MediaFormat.MP3 and source_kbps and "未知" in actual:
@@ -570,7 +586,8 @@ class Downloader:
     def _run_download(self, task, info, tools, logger, token, on_progress, temp_dir: Path,
                       cookie_options: dict[str, Any] | None = None,
                       prefs: DownloadPreferences | None = None,
-                      clip: tuple[float, float | None] | None = None) -> tuple[Path, float | None]:
+                      clip: tuple[float, float | None] | None = None,
+                      finished_formats: set[str] | None = None) -> tuple[Path, float | None]:
         """在暫存資料夾內完成下載與 FFmpeg 後處理，回傳（暫存資料夾中的成品路徑, 原始音訊 kbps）。
 
         yt-dlp 的 home 路徑設為任務專屬暫存資料夾，因此 yt-dlp 不會讀取、覆蓋或刪除
@@ -596,6 +613,10 @@ class Downloader:
                     on_progress(ProgressUpdate(
                         TaskStatus.DOWNLOADING, progress=pct * DOWNLOAD_PROGRESS_SHARE / 100,
                         speed=d.get("speed"), eta=int(eta) if eta is not None else None, stage="下載中"))
+            elif status == "finished" and finished_formats is not None:
+                format_id = (d.get("info_dict") or {}).get("format_id")
+                if format_id:
+                    finished_formats.add(str(format_id))
             elif status == "error":
                 log.warning("任務 %s 下載分段發生錯誤", task.id)
 
@@ -846,6 +867,15 @@ def clean_stale_temp_dirs(folders: Iterable[str | Path], max_age: float = STALE_
         except OSError:
             pass
     return removed
+
+
+def _first_unfinished_format(info: dict, finished: set[str]) -> str | None:
+    """依下載順序（影片 → 音訊）找出第一個還沒下載完成的格式：被拒絕的就是它。"""
+    for fmt in info.get("requested_formats") or [info]:
+        format_id = fmt.get("format_id")
+        if format_id and str(format_id) not in finished:
+            return str(format_id)
+    return None
 
 
 def _is_forbidden(exc: BaseException) -> bool:

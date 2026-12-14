@@ -99,6 +99,7 @@ class FakeYDL:
         return dict(self.info)
 
     def process_ie_result(self, info: dict, download: bool = True) -> dict:
+        self.processed = info  # 測試可檢查實際交給下載的影片資訊（例如可選的格式）
         home = Path(self.params["paths"]["home"])
         ext = "mp3" if any(p["key"] == "FFmpegExtractAudio" for p in self.params["postprocessors"]) else "mp4"
         part = home / "media.f137.mp4.part"

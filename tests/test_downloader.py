@@ -533,3 +533,27 @@ def test_forbidden_retry_stops_when_cancelled(tmp_path, monkeypatch):
 
     with pytest.raises(DownloadCancelledError):
         make_downloader(on_download=forbidden_then_cancel).download(make_task(tmp_path), token, lambda u: None)
+
+
+def test_forbidden_same_format_twice_switches_to_another_format(tmp_path, monkeypatch):
+    """使用者回報：重新連線後仍在影片下載完、音訊開始時被拒（1080p 約 91%、720p 約 84~88%）。
+    同一個格式被拒 2 次後，從可選格式中拿掉它，讓 yt-dlp 改選其他音訊；已下載完的影片沿用。"""
+    import yt_dlp
+
+    monkeypatch.setattr(downloader_mod, "FORBIDDEN_RETRY_DELAY", 0)
+    info = {**INFO, "formats": [{"format_id": "137", "height": 1080, "vcodec": "avc1"},
+                                {"format_id": "140", "acodec": "mp4a", "vcodec": "none"},
+                                {"format_id": "139", "acodec": "mp4a", "vcodec": "none"}]}
+    offered: list[list[str]] = []
+
+    def on_download(ydl):
+        offered.append([f["format_id"] for f in ydl.processed.get("formats", [])])
+        if len(offered) <= 2:
+            for hook in ydl.params["progress_hooks"]:  # 影片（137）下載完成，接著音訊（140）被拒
+                hook({"status": "finished", "info_dict": {"format_id": "137"}})
+            raise yt_dlp.utils.DownloadError("ERROR: unable to download video data: HTTP Error 403: Forbidden")
+
+    result = make_downloader(info=info, on_download=on_download).download(
+        make_task(tmp_path), CancelToken(), lambda u: None)
+    assert result.output_path.is_file()
+    assert offered == [["137", "140", "139"], ["137", "140", "139"], ["137", "139"]]

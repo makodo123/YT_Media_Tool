@@ -1,6 +1,6 @@
 # YT Media Tool 交接文件
 
-> 更新時間：2026-12-14（v2.12.0-beta.3 已發布，sha256 已核對，等待使用者實測）｜儲存庫：https://github.com/makodo123/YT_Media_Tool （分支 `main`，最新 commit 見 `git log`）
+> 更新時間：2026-12-14（v2.12.0-beta.3 實測仍 403：四筆都在影片下載完、音訊開始時失敗 → 同一格式被拒 2 次改用其他格式，等待 CI 與發布 v2.12.0-beta.4）｜儲存庫：https://github.com/makodo123/YT_Media_Tool （分支 `main`，最新 commit 見 `git log`）
 > 使用者以**繁體中文**溝通，請全程使用繁體中文回覆，說明技術選項時用淺白比喻（使用者偏好見附錄 A）。
 
 本文件分五大項：**1. 任務目標**、**2. 已完成的內容與修改的檔案**、**3. 關鍵決定與原因**、
@@ -70,7 +70,7 @@ v2.8.1 改善自動更新的使用體驗：GitHub 查詢額度用完時改用網
 
 | 版本 | commit | 狀態 |
 |---|---|---|
-| v2.12.0-beta.3 | 1a19095 | 預先發行；下載途中 403 自動重新連線並從中斷處繼續＋修正不穩定測試（第一次發布 49223187817 pytest 失敗未建立，重按後 49224639846 成功）；setup.exe 109.4 MB（`5a200f41…ea361bfb`）、zip 148.9 MB（`c70bbc25…303c52e0`），sha256 已核對；**等待使用者實測** |
+| v2.12.0-beta.3 | 1a19095 | 預先發行；下載途中 403 自動重新連線並從中斷處繼續＋修正不穩定測試（第一次發布 49223187817 pytest 失敗未建立，重按後 49224639846 成功）；setup.exe 109.4 MB（`5a200f41…ea361bfb`）、zip 148.9 MB（`c70bbc25…303c52e0`），sha256 已核對；使用者實測仍在音訊開始時 403 → beta.4 |
 | v2.12.0-beta.2 | 26d2566 | 預先發行；beta.1 回饋修正：整體進度只算這一批、開啟時移除檔案已被刪除的已完成項目；setup.exe 109.4 MB（`7306f56b…95ec40c5`）、zip 148.9 MB（`42e3873c…64fee42`），sha256 已核對；使用者實測：清單清理正常，回報下載途中 403 → beta.3 |
 | v2.12.0-beta.1 | bcd11de | 預先發行；儲存資料夾被刪除時清除下載清單與紀錄＋v2.11.6 資安更新；setup.exe 109.4 MB（`963d26a3…f4587354`）、zip 148.9 MB（`69636271…a4c820`），sha256 已核對；使用者實測回饋兩點，修正後發 beta.2 |
 | v2.11.6-beta.1 | d09f1f2 | 預先發行；資安檢查：yt-dlp 2026.12.12、Deno 2.9.9、PySide6 6.12.1 等更新，雜湊鎖定檔、CI 加固、junction 檢查；setup.exe 109.4 MB（`dab3188e…bae2b753`）、zip 148.9 MB（`44830724…5b31c1b8d`），sha256 已核對；未回報實測，內容併入 v2.12.0 |
@@ -146,6 +146,7 @@ v2.8.1 改善自動更新的使用體驗：GitHub 查詢額度用完時改用網
 | beta.1 使用者回饋 1：「總進度條應該是目前下載數量的百分比，怎麼會把完成下載也算進去」（之前完成 7 部、下載中 2 部顯示 78%） | `QueueManager` 新增 `_batch`（這一批的任務 id）：`add_tasks` / `retry` 時若佇列閒置（沒有其他等待或進行中的任務）先清空再加入（`_join_batch`）；`restore()` 時為恢復的等待中任務；`remove` / `clear_completed` 移除。`progress()` 的 `percent` 只算 batch 中非失敗 / 取消的任務，新增 `batch_size`、`batch_failed`、`batch_cancelled`。GUI：batch 為空時顯示「目前沒有下載」，「不計失敗 N 筆」改用 batch 內的數量。測試 `test_overall_progress_counts_only_current_batch` |
 | beta.1 使用者回饋 2：「資料夾只有兩個但播放清單卻沒刪除」（使用者刪了檔案但資料夾還在，清單仍列出已完成的影片） | `Database.forget_completed_files(is_gone)`：刪除 download_tasks 與 download_history 中 status=completed 且檔案確定已被刪除的列；`app_context._file_is_gone()`：絕對路徑、`Path(anchor)` 存在（磁碟在）、檔案不存在。`AppContext.forget_deleted_files()` 在 `restore_queue()` 中、資料夾不存在的檢查之後呼叫（資料夾被刪除時已全部清除，不重複）；狀態列說明移除筆數。失敗 / 取消 / 等待中的任務保留。只在開啟時檢查 |
 | beta.2 使用者回報：兩部 1080p（549 MB / 294 MB）同時下載，都在約 91% 時 `unable to download video data: HTTP Error 403: Forbidden` 失敗 | 下載途中的 403（下載連結失效或 YouTube 暫時拒絕）yt-dlp 不會重試，而原本失敗就刪暫存資料夾，按重試要從頭下載。`Downloader.download()` 在 `_run_download` 外加迴圈：`DownloadError` 含「HTTP Error 403」且未取消時，最多 `FORBIDDEN_REFRESHES=2` 次：等 `FORBIDDEN_RETRY_DELAY×n` 秒（`CancelToken.wait()` 可被取消打斷）、用 `info_opts` 重新 `extract_info` 取得新連結（保留整理後的 track / artist），再以**同一個暫存資料夾**呼叫 `_run_download`，yt-dlp 依 `continuedl` 從 `media.f<id>.<ext>.part` 接著下載（已完成的單一格式檔會被略過）。其他錯誤（404 等）、取得資訊階段的 403 不自動重試。狀態欄顯示「連線被 YouTube 中斷，重新連線後從中斷處繼續（第 n 次）」。`errors.py` 的 403 說明改為「已自動重新連線…請過幾分鐘再按重試，或把同時下載數量調低」。測試 `test_forbidden_*`（3 個）。無法在雲端重現 YouTube 403，需使用者實測 C10b |
+| beta.3 使用者回報：同兩部影片 1080p 在 91.1% / 90.8%、720p 在 88.1% / 83.8% 仍 403 失敗（自動重新連線後還是失敗） | 進度換算（下載佔 95%）：1080p ≈ 95.8% 位元組、720p ≈ 88–93%，正好是「影片分段下載完、音訊分段開始」（720p 的音訊佔比較大所以失敗點較早）→ **被拒的是音訊格式**，重新取得連結後仍選同一個音訊再被拒。同兩部影片在 beta.1（同為 yt-dlp 2026.12.12）13:3x 曾下載成功，13:41 之後才開始失敗，判斷是 YouTube 對這台電腦重複下載同一音訊的暫時限制，而非 yt-dlp 版本問題。修正：`_run_download` 新增 `finished_formats`（progress hook `status=finished` 記錄 format_id）；`_first_unfinished_format(info, finished)` 依 requested_formats 順序找出被拒的格式；`failures` 計數，同一格式 ≥2 次時在 fresh info 的 `formats` 中拿掉它並 pop `requested_formats`，`process_ie_result` 會依格式條件重新挑選（已用真的 yt-dlp 驗證：137+140 → 拿掉 140 後 137+139），已完成的影片分段檔仍在暫存資料夾、yt-dlp 會略過。`FORBIDDEN_REFRESHES` 2 → 3。日誌記錄被拒的格式與已完成的格式，方便下次診斷。測試 `test_forbidden_same_format_twice_switches_to_another_format` |
 | 版本 | 新功能升 minor：2.11.6 → 2.12.0；RELEASE_NOTES 的 v2.12.0 段落含 v2.11.6 的安全性更新（v2.11.6 不發正式版） |
 
 **v2.11.6**（使用者：「再次以資安角度檢查文字與功能及漏洞包含套件也是檢查」）
@@ -612,7 +613,7 @@ THIRD_PARTY_NOTICES.md              第三方授權
 - `v2.11.3-beta.1`（aa7bc5f）使用者安裝後實測無誤，已以 `v2.11.3` 發布正式版（53a6df1，Latest，sha256 已核對，beta 已自動隱藏，公開 Releases 頁面已確認只剩正式版）。
 - 2026-12-11：使用者回報不公開影片下載 HTTP 403 → v2.11.4 更新 yt-dlp；使用者確認 1080p 與重試 720p 都成功（720p 失敗是升級前的舊紀錄）；加上整體進度註明後以 `v2.11.5` 發布正式版（Latest，sha256 已核對，兩個 beta 已自動隱藏），**使用者安裝正式版後確認無誤**。
 - v2.11.6（資安檢查：套件更新、雜湊鎖定檔、CI 加固、junction 檢查）已發布 `v2.11.6-beta.1`（d09f1f2；Windows CI 49209906259、FFmpeg 驗證 / 副本皆 success；release run 49210901522），4 個附件與 sha256 已核對；使用者尚未回報實測就提出新功能，**改為併入 v2.12.0，不發 v2.11.6 正式版**。
-- **進行中：v2.12.0（儲存資料夾被刪除時清除下載清單與紀錄 + v2.11.6 資安更新）已發布 `v2.12.0-beta.1`（bcd11de；CI 49213021543、release run 49213963682）；使用者實測回饋兩點（整體進度、已刪除檔案仍在清單）已修正，版本維持 2.12.0，已發布 `v2.12.0-beta.2`（26d2566；CI 49215878763、release run 49216797876）；使用者實測：清單清理正常，但兩部 1080p 下載到 91% 時 403 失敗 → 加入自動重新連線並從中斷處繼續，Windows CI 49222078394 success，但第一次發布 `v2.12.0-beta.3`（release run 49223187817）在「執行 pytest」失敗：`test_convert_dialog_converts_files` 時序不穩（工作執行緒結束、`is_running()` 變 False 後，「轉檔結束」訊號才在主執行緒更新摘要；測試在兩者之間檢查摘要）。產品程式沒問題，改為 `waitUntil(not is_running() and "完成 1 個" in summary)`。Release 沒有建立（tag 也沒有），CI 49223724017 success 後使用者重按，**`v2.12.0-beta.3` 已發布（1a19095，release run 49224639846），4 個附件與 sha256 已核對，等待使用者實測**；實測重點：E4a（刪除下載資料夾後重開）、E4c（刪除部分檔案後重開）、C10a（整體進度只算這一批）、C10b（403 後從中斷處繼續）、一般影片與 MP3 下載；實測無誤後再發 `v2.12.0`。
+- **進行中：v2.12.0（儲存資料夾被刪除時清除下載清單與紀錄 + v2.11.6 資安更新）已發布 `v2.12.0-beta.1`（bcd11de；CI 49213021543、release run 49213963682）；使用者實測回饋兩點（整體進度、已刪除檔案仍在清單）已修正，版本維持 2.12.0，已發布 `v2.12.0-beta.2`（26d2566；CI 49215878763、release run 49216797876）；使用者實測：清單清理正常，但兩部 1080p 下載到 91% 時 403 失敗 → 加入自動重新連線並從中斷處繼續，Windows CI 49222078394 success，但第一次發布 `v2.12.0-beta.3`（release run 49223187817）在「執行 pytest」失敗：`test_convert_dialog_converts_files` 時序不穩（工作執行緒結束、`is_running()` 變 False 後，「轉檔結束」訊號才在主執行緒更新摘要；測試在兩者之間檢查摘要）。產品程式沒問題，改為 `waitUntil(not is_running() and "完成 1 個" in summary)`。Release 沒有建立（tag 也沒有），CI 49223724017 success 後使用者重按，`v2.12.0-beta.3` 已發布（1a19095，release run 49224639846）；使用者實測：同兩部影片仍在音訊開始時 403 → 同一格式被拒 2 次改用其他格式，**等 Windows CI 通過後請使用者以 tag `v2.12.0-beta.4` 發布**；實測重點：E4a（刪除下載資料夾後重開）、E4c（刪除部分檔案後重開）、C10a（整體進度只算這一批）、C10b（403 後從中斷處繼續）、一般影片與 MP3 下載；實測無誤後再發 `v2.12.0`。
 - v2.9.0 正式版已發布，使用者實測下載無誤（beta.1 與正式版皆是）。
 - v2.8.2 正式版已發布，使用者實測下載無誤（beta.1 與正式版皆是）。
 - v2.8.1 正式版已發布，使用者從 v2.8.0 **自動更新**到 v2.8.1 成功，實測無誤。
