@@ -1116,10 +1116,10 @@ def test_convert_dialog_converts_files(qtbot, window, local_media, tmp_path):
     dialog.folder_edit.setText(str(out))
     dialog.start_button.click()
     qtbot.waitUntil(lambda: dialog.table.item(0, COL_STATUS).text().startswith("完成"), timeout=20000)
-    qtbot.waitUntil(lambda: not dialog.is_running(), timeout=5000)
+    # 工作執行緒結束（is_running 變 False）後，「轉檔結束」的訊號才在主執行緒處理：等摘要更新，避免時序不穩
+    qtbot.waitUntil(lambda: not dialog.is_running() and "完成 1 個" in dialog.summary.text(), timeout=5000)
     assert (out / "錄音.mp3").is_file()
     assert sorted(p.name for p in local_media.iterdir()) == ["說明.txt", "錄音.m4a"]  # 來源資料夾不變
-    assert "完成 1 個" in dialog.summary.text()
     dialog.start_button.click()
     assert "都已轉好" in dialog.summary.text()  # 已轉好的不重複轉
 
