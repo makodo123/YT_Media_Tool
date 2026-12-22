@@ -1,6 +1,6 @@
 # YT Media Tool 交接文件
 
-> 更新時間：2026-12-22（v2.12.2 正式版使用者確認無誤；之後清理了沒用到的程式碼，不影響功能，未另發版本，隨下一版一起發布）｜儲存庫：https://github.com/makodo123/YT_Media_Tool （分支 `main`，最新 commit 見 `git log`）
+> 更新時間：2026-12-22（v2.12.3 轉檔中取消立即停止，已推送，等待 CI 與發布 v2.12.3-beta.1）｜儲存庫：https://github.com/makodo123/YT_Media_Tool （分支 `main`，最新 commit 見 `git log`）
 > 使用者以**繁體中文**溝通，請全程使用繁體中文回覆，說明技術選項時用淺白比喻（使用者偏好見附錄 A）。
 
 本文件分五大項：**1. 任務目標**、**2. 已完成的內容與修改的檔案**、**3. 關鍵決定與原因**、
@@ -147,6 +147,14 @@ v2.8.1 改善自動更新的使用體驗：GitHub 查詢額度用完時改用網
 
 ### 2.3 各版改了什麼、改了哪些檔（新 → 舊）
 
+**v2.12.3**（使用者：「改善長音訊轉 MP3 的取消速度」）
+
+| 項目 | 處理 |
+|---|---|
+| 轉檔 / 合併 / 只下載片段時按取消要等 FFmpeg 做完（實測 40 分鐘音訊轉 MP3 要 30 秒、片段下載 5.5 秒） | yt-dlp 以 `Popen.run` 一直等 FFmpeg，期間不呼叫 hook。`downloader._CancellablePopen` 繼承 `yt_dlp.utils.Popen`，只多了啟動時向目前執行緒的 `CancelToken` 登記（`_running` thread-local，`_cancellable(token)` 設定）；`CancelToken.cancel()` 立即 kill 已登記的程序，取消後才啟動的也會馬上終止。`_use_cancellable_popen()` 把 `yt_dlp.postprocessor.ffmpeg` 與 `yt_dlp.downloader.external` 的 `Popen` 換成它；**yt-dlp 改版找不到時不更動、下載照常**，由 `test_ytdlp_uses_cancellable_popen` 發現 |
+| FFmpeg 被終止後 yt-dlp 拋出各種錯誤 | `download()` 外層：`token.cancelled` 時任何例外都轉成 `DownloadCancelledError`，顯示「已取消」而不是「失敗」 |
+| 結果 | 都在 0.1 秒內停止，沒有殘留檔案或 FFmpeg；關閉程式（reason=shutdown）同樣受惠；同時進行的其他任務不受影響（`test_cancel_kills_only_processes_of_that_task`、`test_cancel_during_long_mp3_conversion_is_immediate`）。README 已知限制移除該項 |
+
 **v2.12.2**（使用者要求以終端使用者 / QA / UIUX / 資深工程師角度做第二輪全面審查；實際執行：真 yt-dlp＋支援 Range 與 403 的本機伺服器、模糊測試、隨機並行 / 隨機點擊、SIGKILL 復原、tmpfs 磁碟滿 / 唯讀、長時間執行）
 
 | 嚴重度 | 問題 | 處理 |
@@ -161,7 +169,7 @@ v2.8.1 改善自動更新的使用體驗：GitHub 查詢額度用完時改用網
 | Medium | 主視窗最小寬度 1159 | 統計文字可換行、進度條 235–300；影片名稱欄最小 180（窄時改水平捲動） |
 | Medium | 相對路徑資料夾、設定滾輪誤改、重設表格後失去選取、詳細資訊捲回頂端、關閉後程序殘留（QThreadPool）、對話框未釋放 | 見 `main_window.py`、`settings_dialog.py`、`queue_table.py`、`app.py` |
 | Low | 錯誤訊息被影片 ID 誤導、唯讀 / 斷線英文訊息、設定型別錯誤、MCP 深層 JSON、整理歌名全選 1000 筆 4.7 秒、對比與焦點樣式、無障礙名稱、用語（日誌 → 記錄檔） | 同上；測試共新增 23 個（536 → 559），並確認針對問題的測試在舊程式碼上會失敗 |
-| 未處理 | 長音訊轉 MP3 時按取消要等轉完（實測 90 分鐘音訊 51 秒） | yt-dlp 的 `Popen.run` 沒有取消介面，要改寫第三方內部函式才做得到；README 已知限制已更新 |
+| 未處理（v2.12.3 已解決） | 長音訊轉 MP3 時按取消要等轉完（實測 90 分鐘音訊 51 秒） | yt-dlp 的 `Popen.run` 沒有取消介面，要改寫第三方內部函式才做得到；README 已知限制已更新 |
 
 **v2.12.1**（使用者問「log 放哪」→ 我先前誤說「說明」選單可開記錄檔（其實沒有）→ 使用者選擇加上）
 
@@ -647,7 +655,8 @@ THIRD_PARTY_NOTICES.md              第三方授權
 - 2026-12-14：v2.12.0 開發與發布：資安檢查（v2.11.6-beta.1 併入）、儲存資料夾 / 檔案被刪除時清除紀錄、整體進度只算這一批、403 自動重新連線與改用其他格式；beta.1～beta.4 依使用者回饋修正，beta.4 實測無誤後以 `v2.12.0` 發布正式版（Latest，sha256 已核對，所有 beta 已自動隱藏），**使用者安裝正式版後確認無誤**。
 - 2026-12-14：v2.12.1（說明 → 開啟記錄檔資料夾）beta.1 實測無誤後以 `v2.12.1` 發布正式版（Latest，sha256 已核對，beta 已自動隱藏），**使用者安裝正式版後確認無誤**。
 - 2026-12-22：v2.12.2（第二輪全面審查）beta.1 實測無誤後以 `v2.12.2` 發布正式版（release run 50958635389，Latest，sha256 已核對，beta 已自動隱藏），**使用者安裝正式版後確認無誤**。目前沒有進行中的開發。
-- 2026-12-22：使用者要求清理沒用到的小函式。移除 `_escape_outtmpl`、`get_logger`、`unique_output_path`、設定欄位 `playlist_confirm_threshold`（完全沒人用；資料庫中的舊值載入時會略過），以及只有測試在用的包裝 `fetch_latest_version`、`_copy_mcp_command`、`has_playlists`（測試改測實際使用的路徑）。`add_task`、`get_task`、`running_count`、`is_reserved`、`normalized`、`visible_rows` 是測試檢查狀態用的，刻意保留。沒有改版本號、不需要發布。
+- 2026-12-22：使用者要求清理沒用到的小函式。移除 `_escape_outtmpl`、`get_logger`、`unique_output_path`、設定欄位 `playlist_confirm_threshold`（完全沒人用；資料庫中的舊值載入時會略過），以及只有測試在用的包裝 `fetch_latest_version`、`_copy_mcp_command`、`has_playlists`（測試改測實際使用的路徑）。`add_task`、`get_task`、`running_count`、`is_reserved`、`normalized`、`visible_rows` 是測試檢查狀態用的，刻意保留。沒有改版本號、不需要發布。（隨 v2.12.3 一起發布。）
+- **進行中：v2.12.3（轉檔中取消立即停止）已推送，等 Windows CI 通過後請使用者以 tag `v2.12.3-beta.1` 發布**；實測重點：D2、D2a、一般下載。
 - v2.9.0 正式版已發布，使用者實測下載無誤（beta.1 與正式版皆是）。
 - v2.8.2 正式版已發布，使用者實測下載無誤（beta.1 與正式版皆是）。
 - v2.8.1 正式版已發布，使用者從 v2.8.0 **自動更新**到 v2.8.1 成功，實測無誤。

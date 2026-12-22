@@ -17,6 +17,7 @@ import logging
 import os
 import re
 import shutil
+import subprocess
 import tempfile
 import threading
 import time
@@ -28,6 +29,8 @@ from pathlib import Path
 from typing import Any
 
 import yt_dlp
+import yt_dlp.downloader.external
+import yt_dlp.postprocessor.ffmpeg
 from yt_dlp.utils import DownloadCancelled as _YtdlpDownloadCancelled
 
 from yt_media_tool.core import converter
@@ -75,12 +78,27 @@ class CancelToken:
 
     def __init__(self) -> None:
         self._event = threading.Event()
+        self._lock = threading.Lock()
+        self._processes: list[subprocess.Popen] = []  # 這個任務執行中的外部程序（FFmpeg）
         self.reason = "user"
 
     def cancel(self, reason: str = "user") -> None:
-        if not self._event.is_set():
-            self.reason = reason
-        self._event.set()
+        with self._lock:
+            if not self._event.is_set():
+                self.reason = reason
+            self._event.set()
+            processes, self._processes = self._processes, []
+        for process in processes:
+            _kill(process)
+
+    def attach(self, process: subprocess.Popen) -> None:
+        """登記執行中的外部程序：取消時立即終止，不必等它做完；已經取消時馬上終止。"""
+        with self._lock:
+            if not self._event.is_set():
+                self._processes = [p for p in self._processes if p.poll() is None]
+                self._processes.append(process)
+                return
+        _kill(process)
 
     @property
     def cancelled(self) -> bool:
@@ -93,6 +111,52 @@ class CancelToken:
     def wait(self, seconds: float) -> bool:
         """等待指定秒數，期間被取消會立即返回；回傳是否已取消。"""
         return self._event.wait(seconds)
+
+
+def _kill(process: subprocess.Popen) -> None:
+    try:
+        process.kill()  # 已經結束的程序不受影響
+    except OSError:
+        log.warning("無法終止外部程序 %s", process.pid, exc_info=True)
+
+
+_running = threading.local()  # .token：目前執行緒正在執行的任務
+
+
+class _CancellablePopen(yt_dlp.utils.Popen):
+    """yt-dlp 啟動外部程序（FFmpeg）用的類別：行為完全相同，只多了向目前任務登記，讓取消能立即終止它。
+
+    yt-dlp 會一直等到 FFmpeg 結束，期間不會呼叫任何 hook；長音訊轉 MP3 時，按取消要等整首轉完才會停。
+    """
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        token = getattr(_running, "token", None)
+        if token is not None:
+            token.attach(self)
+
+
+def _use_cancellable_popen() -> None:
+    """讓 yt-dlp 的轉檔 / 合併與「只下載片段」使用 _CancellablePopen。
+
+    yt-dlp 改版而找不到原本的類別時不更動：下載照常，只是取消要等該步驟做完（測試會發現）。
+    """
+    for module in (yt_dlp.postprocessor.ffmpeg, yt_dlp.downloader.external):
+        if getattr(module, "Popen", None) is yt_dlp.utils.Popen:
+            module.Popen = _CancellablePopen  # type: ignore[attr-defined]
+
+
+_use_cancellable_popen()
+
+
+@contextmanager
+def _cancellable(token: CancelToken) -> Iterator[None]:
+    """範圍內由目前執行緒啟動的 FFmpeg 屬於這個任務（各任務在自己的執行緒執行，不會互相影響）。"""
+    _running.token = token
+    try:
+        yield
+    finally:
+        _running.token = None
 
 
 class _HookCancelled(_YtdlpDownloadCancelled):
@@ -410,6 +474,17 @@ class Downloader:
 
     # ---- 單一任務下載 ----
     def download(self, task: DownloadTask, token: CancelToken, on_progress: ProgressCallback) -> DownloadResult:
+        try:
+            with _cancellable(token):
+                return self._download(task, token, on_progress)
+        except DownloadCancelledError:
+            raise
+        except Exception as exc:
+            if token.cancelled:  # FFmpeg 被終止時會以各種錯誤結束（例如轉檔失敗）：是取消，不是失敗
+                raise DownloadCancelledError(token.reason) from exc
+            raise
+
+    def _download(self, task: DownloadTask, token: CancelToken, on_progress: ProgressCallback) -> DownloadResult:
         tools = self._tools_provider().require()
         token.raise_if_cancelled()
 
@@ -571,10 +646,6 @@ class Downloader:
             return DownloadResult(final_path, title, actual, media_info)
         except _YtdlpDownloadCancelled as exc:
             raise DownloadCancelledError(token.reason) from exc
-        except yt_dlp.utils.DownloadError as exc:
-            if token.cancelled:
-                raise DownloadCancelledError(token.reason) from exc
-            raise
         finally:
             if cookie_dir is not None:
                 _remove_tree(cookie_dir)

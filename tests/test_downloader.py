@@ -557,3 +557,61 @@ def test_forbidden_same_format_twice_switches_to_another_format(tmp_path, monkey
         make_task(tmp_path), CancelToken(), lambda u: None)
     assert result.output_path.is_file()
     assert offered == [["137", "140", "139"], ["137", "140", "139"], ["137", "139"]]
+
+
+def test_ytdlp_uses_cancellable_popen():
+    """yt-dlp 改版後若不再用這個類別啟動 FFmpeg，取消會退回「等轉檔做完」：更新 yt-dlp 時由這個測試發現。"""
+    import yt_dlp
+
+    assert yt_dlp.postprocessor.ffmpeg.Popen is downloader_mod._CancellablePopen
+    assert yt_dlp.downloader.external.Popen is downloader_mod._CancellablePopen
+
+
+def test_cancel_kills_only_processes_of_that_task():
+    import sys
+    import threading
+    import time
+
+    from yt_dlp.postprocessor import ffmpeg
+
+    command = [sys.executable, "-c", "import time; time.sleep(60)"]
+    tokens = [CancelToken(), CancelToken()]
+    finished: dict[int, float] = {}
+
+    def work(index):
+        with downloader_mod._cancellable(tokens[index]):
+            ffmpeg.Popen.run(command)
+        finished[index] = time.monotonic()
+
+    threads = [threading.Thread(target=work, args=(i,), daemon=True) for i in range(2)]
+    for thread in threads:
+        thread.start()
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline and not all(t._processes for t in tokens):
+        time.sleep(0.01)
+    tokens[0].cancel()
+    threads[0].join(10)
+    assert 0 in finished and 1 not in finished  # 只終止被取消的任務，另一個繼續
+    tokens[1].cancel("shutdown")
+    threads[1].join(10)
+    assert 1 in finished
+
+    # 按取消後才啟動的程序也要立即終止
+    started = time.monotonic()
+    with downloader_mod._cancellable(tokens[0]):
+        ffmpeg.Popen.run(command)
+    assert time.monotonic() - started < 10
+
+
+def test_error_after_cancel_is_reported_as_cancelled(tmp_path):
+    """FFmpeg 被終止後 yt-dlp 會拋出各種錯誤（轉檔失敗、IndexError…）：要顯示「已取消」，不是「失敗」。"""
+    for reason in ("user", "shutdown"):
+        token = CancelToken()
+
+        def on_download(ydl, token=token, reason=reason):
+            token.cancel(reason)
+            raise IndexError("list index out of range")
+
+        with pytest.raises(DownloadCancelledError) as info:
+            make_downloader(on_download=on_download).download(make_task(tmp_path), token, lambda u: None)
+        assert info.value.reason == reason

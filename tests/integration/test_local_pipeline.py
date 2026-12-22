@@ -58,6 +58,10 @@ def media_server(tmp_path_factory):
                     "-c:v", "libx264", "-preset", "ultrafast", "-b:v", "4M", "-pix_fmt", "yuv420p",
                     str(root / "large.mp4")], check=True)
 
+    # 轉成 MP3 需要一段時間的長音訊（雜訊壓縮最慢）：測試轉檔途中取消
+    subprocess.run([ffmpeg, "-v", "error", "-f", "lavfi", "-i", "anoisesrc=duration=1500:sample_rate=44100",
+                    "-c:a", "pcm_u8", str(root / "long.wav")], check=True)
+
     # 影片縮圖（YouTube 多為 WebP；本機 FFmpeg 不一定有 WebP 編碼器，改用 PNG 一樣需經過轉檔）
     subprocess.run([ffmpeg, "-v", "error", "-f", "lavfi", "-i", "color=c=red:size=320x180", "-frames:v", "1",
                     str(root / "thumb.png")], check=True)
@@ -420,3 +424,36 @@ def test_progress_does_not_restart_after_forbidden(forbidden_server, tmp_path, m
     values = [p for p in seen if p]
     assert len(values) > 5 and all(b >= a - 1 for a, b in itertools.pairwise(values)), values
     assert [r for r in handler.requests if r[0] == "v137.mp4"] == [("v137.mp4", 0)]
+
+
+def test_cancel_during_long_mp3_conversion_is_immediate(media_server, real_downloader, tmp_path):
+    """長音訊轉 MP3 時按取消要立即停止（原本要等整首轉完：40 分鐘的音訊約 30 秒）；
+    同時進行的另一個任務不受影響。"""
+    from yt_media_tool.core.downloader import CancelToken
+
+    token, pressed = CancelToken(), []
+
+    def on_progress(update):
+        if update.stage == "MP3 轉檔中" and not pressed:
+            pressed.append(None)
+
+            def press():
+                pressed[0] = time.monotonic()
+                token.cancel("user")
+
+            threading.Timer(0.3, press).start()
+
+    other = []
+    out, other_out = tmp_path / "a", tmp_path / "b"
+    thread = threading.Thread(target=lambda: other.append(real_downloader.download(
+        task(f"{media_server['slow']}/sample.mp4", other_out, MediaFormat.MP3, "192", task_id=2), CancelToken(),
+        lambda u: None)))
+    thread.start()
+    with pytest.raises(DownloadCancelledError):
+        real_downloader.download(task(f"{media_server['fast']}/long.wav", out, MediaFormat.MP3, "320"),
+                                 token, on_progress)
+    elapsed = time.monotonic() - pressed[0]
+    assert elapsed < 4, elapsed
+    assert list(out.iterdir()) == []
+    thread.join(30)
+    assert other and other[0].output_path.is_file()
