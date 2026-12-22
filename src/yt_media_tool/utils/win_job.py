@@ -13,6 +13,8 @@ FFmpeg 合併 / 轉檔進行中關閉程式時，yt-dlp 啟動的 ffmpeg.exe 不
 from __future__ import annotations
 
 import logging
+import os
+import subprocess
 import sys
 
 log = logging.getLogger(__name__)
@@ -165,3 +167,81 @@ def release_app_mutex() -> None:
     except Exception:
         log.warning("無法釋放程式 mutex", exc_info=True)
     _mutex_handle = None
+
+
+def kill_process(process: subprocess.Popen) -> None:
+    """立即終止外部程序（FFmpeg）；已經結束的不受影響。
+
+    Chocolatey、Scoop 等安裝的 ffmpeg.exe 只是轉接程式，會再啟動真正的 ffmpeg.exe；只終止轉接程式時，
+    真正的 FFmpeg 會繼續執行並占用檔案。因此在 Windows 上連同它啟動的「同名」子程序一起終止。
+    """
+    children: list[int] = []
+    if sys.platform.startswith("win") and process.poll() is None:
+        try:
+            args = process.args
+            executable = args if isinstance(args, (str, bytes)) else next(iter(args))  # type: ignore[arg-type]
+            children = _child_pids(process.pid, os.path.basename(os.fsdecode(executable)))
+        except Exception:  # 找不到子程序時仍要終止程序本身
+            log.warning("無法列出程序 %s 的子程序", process.pid, exc_info=True)
+    try:
+        process.kill()
+    except OSError:
+        log.warning("無法終止程序 %s", process.pid, exc_info=True)
+    for pid in children:
+        _terminate_pid(pid)
+
+
+def _child_pids(parent: int, name: str) -> list[int]:
+    """parent 直接啟動、執行檔名稱為 name 的程序（只比對同名，避免誤終止其他程式）。只在 Windows 呼叫。"""
+    import ctypes
+    from ctypes import wintypes
+
+    class PROCESSENTRY32W(ctypes.Structure):
+        _fields_ = [
+            ("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD), ("th32ProcessID", wintypes.DWORD),
+            ("th32DefaultHeapID", ctypes.c_size_t), ("th32ModuleID", wintypes.DWORD),
+            ("cntThreads", wintypes.DWORD), ("th32ParentProcessID", wintypes.DWORD),
+            ("pcPriClassBase", wintypes.LONG), ("dwFlags", wintypes.DWORD), ("szExeFile", wintypes.WCHAR * 260),
+        ]
+
+    wanted = {name.lower(), f"{name.lower()}.exe"}
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined]
+    kernel32.CreateToolhelp32Snapshot.restype = ctypes.c_void_p
+    kernel32.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
+    for function in (kernel32.Process32FirstW, kernel32.Process32NextW):
+        function.argtypes = [ctypes.c_void_p, ctypes.POINTER(PROCESSENTRY32W)]
+        function.restype = wintypes.BOOL
+    kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+    snapshot = kernel32.CreateToolhelp32Snapshot(0x00000002, 0)  # TH32CS_SNAPPROCESS
+    if snapshot in (None, ctypes.c_void_p(-1).value):
+        return []
+    found = []
+    try:
+        entry = PROCESSENTRY32W()
+        entry.dwSize = ctypes.sizeof(PROCESSENTRY32W)
+        more = kernel32.Process32FirstW(snapshot, ctypes.byref(entry))
+        while more:
+            if entry.th32ParentProcessID == parent and entry.szExeFile.lower() in wanted:
+                found.append(int(entry.th32ProcessID))
+            more = kernel32.Process32NextW(snapshot, ctypes.byref(entry))
+    finally:
+        kernel32.CloseHandle(snapshot)
+    return found
+
+
+def _terminate_pid(pid: int) -> None:
+    import ctypes
+    from ctypes import wintypes
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined]
+    kernel32.OpenProcess.restype = ctypes.c_void_p
+    kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    kernel32.TerminateProcess.argtypes = [ctypes.c_void_p, wintypes.UINT]
+    kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+    handle = kernel32.OpenProcess(0x0001, False, pid)  # PROCESS_TERMINATE
+    if not handle:
+        return  # 已經結束
+    try:
+        kernel32.TerminateProcess(handle, 1)
+    finally:
+        kernel32.CloseHandle(handle)

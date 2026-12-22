@@ -41,7 +41,7 @@ from yt_media_tool.core.errors import (
 )
 from yt_media_tool.core.task_models import DownloadTask, MediaFormat, TaskStatus, clip_text, format_clock
 from yt_media_tool.core.title_cleanup import clean_title
-from yt_media_tool.utils import paths
+from yt_media_tool.utils import paths, win_job
 from yt_media_tool.utils.paths import FileNameReserver, sanitize_filename
 
 log = logging.getLogger(__name__)
@@ -89,7 +89,7 @@ class CancelToken:
             self._event.set()
             processes, self._processes = self._processes, []
         for process in processes:
-            _kill(process)
+            win_job.kill_process(process)
 
     def attach(self, process: subprocess.Popen) -> None:
         """登記執行中的外部程序：取消時立即終止，不必等它做完；已經取消時馬上終止。"""
@@ -98,7 +98,7 @@ class CancelToken:
                 self._processes = [p for p in self._processes if p.poll() is None]
                 self._processes.append(process)
                 return
-        _kill(process)
+        win_job.kill_process(process)
 
     @property
     def cancelled(self) -> bool:
@@ -111,13 +111,6 @@ class CancelToken:
     def wait(self, seconds: float) -> bool:
         """等待指定秒數，期間被取消會立即返回；回傳是否已取消。"""
         return self._event.wait(seconds)
-
-
-def _kill(process: subprocess.Popen) -> None:
-    try:
-        process.kill()  # 已經結束的程序不受影響
-    except OSError:
-        log.warning("無法終止外部程序 %s", process.pid, exc_info=True)
 
 
 _running = threading.local()  # .token：目前執行緒正在執行的任務

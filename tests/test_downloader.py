@@ -615,3 +615,34 @@ def test_error_after_cancel_is_reported_as_cancelled(tmp_path):
         with pytest.raises(DownloadCancelledError) as info:
             make_downloader(on_download=on_download).download(make_task(tmp_path), token, lambda u: None)
         assert info.value.reason == reason
+
+
+@pytest.mark.skipif(not __import__("sys").platform.startswith("win"), reason="轉接程式（shim）只在 Windows")
+def test_cancel_also_kills_process_started_by_shim(tmp_path):
+    """Chocolatey / Scoop 的 ffmpeg.exe 是轉接程式，會再啟動同名的真正程式：兩個都要終止。"""
+    import subprocess
+    import sys
+    import threading
+    import time
+
+    from yt_dlp.postprocessor import ffmpeg
+
+    marker = tmp_path / "started"
+    child = f"import pathlib, time; pathlib.Path({str(marker)!r}).touch(); time.sleep(60)"
+    shim = f"import subprocess, sys; subprocess.run([sys.executable, '-c', {child!r}])"
+    token, done = CancelToken(), []
+
+    def work():
+        with downloader_mod._cancellable(token):
+            ffmpeg.Popen.run([sys.executable, "-c", shim], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        done.append(time.monotonic())
+
+    thread = threading.Thread(target=work, daemon=True)
+    thread.start()
+    deadline = time.monotonic() + 20
+    while time.monotonic() < deadline and not marker.exists():
+        time.sleep(0.05)
+    assert marker.exists()
+    token.cancel()
+    thread.join(10)  # 真正的程式還在執行時會占用輸出管線，Popen.run 不會返回
+    assert done

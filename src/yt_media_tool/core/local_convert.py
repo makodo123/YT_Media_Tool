@@ -22,6 +22,7 @@ from pathlib import Path
 from yt_media_tool.core import converter
 from yt_media_tool.core.converter import MediaProbeError, ToolInfo
 from yt_media_tool.core.downloader import move_no_overwrite
+from yt_media_tool.utils import win_job
 from yt_media_tool.utils.paths import FileNameReserver
 
 log = logging.getLogger(__name__)
@@ -124,7 +125,7 @@ def _run_ffmpeg(cmd: list[str], duration: float | None, on_progress: Callable[[f
     def watch_cancel() -> None:
         while not watcher_stop.wait(0.2):
             if cancel is not None and cancel.is_set():
-                proc.kill()
+                win_job.kill_process(proc)
                 return
 
     watcher = threading.Thread(target=watch_cancel, daemon=True)
