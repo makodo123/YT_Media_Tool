@@ -7,7 +7,8 @@ import sys
 from PySide6.QtGui import QColor, QFont, QPalette
 from PySide6.QtWidgets import QApplication
 
-ACCENT = "#3d8bfd"
+ACCENT = "#3d8bfd"  # 外框、勾選等
+ACCENT_FILL = "#2a6fdb"  # 上面有白字的底色（按鈕、進度條）：比 ACCENT 深，文字對比才足夠（WCAG AA 4.5:1）
 STATUS_COLORS = {
     "waiting": "#b0b6c0",
     "downloading": "#5aa9ff",
@@ -27,16 +28,19 @@ QPlainTextEdit:focus, QLineEdit:focus, QComboBox:focus {{ border-color: {ACCENT}
 QPushButton {{ background: #2f343c; border: 1px solid #454b55; border-radius: 4px; padding: 5px 12px; }}
 QPushButton:hover {{ background: #3a404a; }}
 QPushButton:pressed {{ background: #262a30; }}
+QPushButton:focus {{ border-color: {ACCENT}; }}
 QPushButton:disabled {{ color: #6b717b; background: #262a30; }}
-QPushButton#primaryButton {{ background: {ACCENT}; border-color: {ACCENT}; color: white; font-weight: bold; }}
-QPushButton#primaryButton:hover {{ background: #5a9dff; }}
+QPushButton#primaryButton {{ background: {ACCENT_FILL}; border-color: {ACCENT_FILL}; color: white; font-weight: bold; }}
+QPushButton#primaryButton:hover {{ background: #3379e6; }}
+QPushButton#primaryButton:disabled {{ background: #262a30; border-color: #454b55; color: #6b717b; }}
+QPushButton#primaryButton:focus {{ border-color: white; }}
 QPushButton#dangerButton:hover {{ background: #6b2b2b; }}
 QTableView {{ background: #1b1d22; alternate-background-color: #20232a; gridline-color: #2c3038;
     border: 1px solid #3a3f47; selection-background-color: #2d4a73; }}
 QHeaderView::section {{ background: #272b32; color: #d5dbe3; border: none; border-right: 1px solid #353a42;
     padding: 4px; }}
-QProgressBar {{ border: 1px solid #3a3f47; border-radius: 4px; background: #1e2127; text-align: center; }}
-QProgressBar::chunk {{ background: {ACCENT}; border-radius: 3px; }}
+QProgressBar {{ border: 1px solid #3a3f47; border-radius: 4px; background: #1e2127; text-align: center; color: white; }}
+QProgressBar::chunk {{ background: {ACCENT_FILL}; border-radius: 3px; }}
 QStatusBar {{ background: #1b1d22; }}
 QLabel#hintLabel {{ color: #9aa3ae; }}
 QLabel#warningLabel {{ color: #f0b85a; }}
@@ -49,6 +53,13 @@ QCheckBox::indicator, QTreeView::indicator, QTableView::indicator {{ width: 14px
 QCheckBox::indicator:hover, QTreeView::indicator:hover, QTableView::indicator:hover {{ border-color: {ACCENT}; }}
 QCheckBox::indicator:checked, QTreeView::indicator:checked, QTableView::indicator:checked {{
     background: {ACCENT}; border-color: {ACCENT}; }}
+QCheckBox:focus, QRadioButton:focus {{ color: #9cc7ff; }}
+QRadioButton::indicator {{ width: 12px; height: 12px; border: 1px solid #8a919c; border-radius: 7px;
+    background: #2a2e35; }}
+QRadioButton::indicator:hover {{ border-color: {ACCENT}; }}
+QRadioButton::indicator:checked {{ border-color: {ACCENT};
+    background: qradialgradient(cx:0.5, cy:0.5, radius:0.5, fx:0.5, fy:0.5, stop:0 white, stop:0.42 white,
+        stop:0.5 {ACCENT}, stop:1 {ACCENT}); }}
 QTreeView::indicator:indeterminate {{ background: #2d4a73; border-color: {ACCENT}; }}
 """
 
@@ -69,8 +80,8 @@ def apply_dark_theme(app: QApplication) -> None:
     palette.setColor(QPalette.ColorRole.BrightText, QColor("#ff6b6b"))
     palette.setColor(QPalette.ColorRole.Highlight, QColor(ACCENT))
     palette.setColor(QPalette.ColorRole.HighlightedText, QColor("white"))
-    palette.setColor(QPalette.ColorRole.Link, QColor(ACCENT))
-    palette.setColor(QPalette.ColorRole.PlaceholderText, QColor("#7d848f"))
+    palette.setColor(QPalette.ColorRole.Link, QColor("#7db4ff"))
+    palette.setColor(QPalette.ColorRole.PlaceholderText, QColor("#8a919c"))
     for role in (QPalette.ColorRole.Text, QPalette.ColorRole.ButtonText, QPalette.ColorRole.WindowText):
         palette.setColor(QPalette.ColorGroup.Disabled, role, QColor("#6b717b"))
     app.setPalette(palette)

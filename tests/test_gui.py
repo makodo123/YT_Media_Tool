@@ -607,6 +607,9 @@ def test_saving_settings_keeps_current_choices(window, monkeypatch, tmp_path):
         def result_settings(self):
             return dataclasses.replace(self.settings, max_concurrent=3)
 
+        def deleteLater(self):
+            pass
+
     monkeypatch.setattr(main_window, "SettingsDialog", FakeDialog)
     window.open_settings()
     assert window.selected_format() is MediaFormat.MP3
@@ -1919,3 +1922,105 @@ def test_mcp_disabled_message_points_to_the_right_setting():
     from yt_media_tool import mcp_server
 
     assert "AI 助理（MCP，選用）" in mcp_server.DISABLED_MESSAGE
+
+
+def _add(window, n=3):
+    return window.ctx.queue.add_tasks([TaskSpec(url=f"https://youtu.be/{c * 11}", media_format=MediaFormat.MP4,
+                                                quality="1080", output_dir=window.folder_edit.text())
+                                       for c in "abcdefgh"[:n]])
+
+
+def test_row_progress_bar_fills_horizontally(window):
+    """每列的進度條要由左到右填滿（原本漏設水平方向，由下往上填：2% 時只有底部一條線）。"""
+    from yt_media_tool.gui.queue_table import COL_PROGRESS
+
+    task = window.ctx.queue._tasks[_add(window, 1)[0].id]
+    task.status, task.progress = TaskStatus.COMPLETED, 50.0
+    window.table.queue_model.upsert(task.snapshot())
+    window.table.clearSelection()
+    rect = window.table.visualRect(window.table.queue_model.index(0, COL_PROGRESS))
+    image = window.table.viewport().grab(rect).toImage()
+
+    def green(x, y):
+        color = image.pixelColor(int(image.width() * x), int(image.height() * y))
+        return color.green() > color.red() + 40
+
+    assert green(0.15, 0.35) and green(0.15, 0.65)
+    assert not green(0.85, 0.35) and not green(0.85, 0.65)
+
+
+def test_selection_survives_reordering_and_pause(window, qtbot):
+    tasks = _add(window)
+    qtbot.waitUntil(lambda: rows(window) == 3)
+    window.table.selectRow(2)
+    window.ctx.queue.move(tasks[2].id, -1)
+    window.ctx.queue.pause()
+    assert window.table.selected_task_ids() == [tasks[2].id]
+    assert window.table.current_task().id == tasks[2].id and window.table.currentIndex().row() == 1
+
+
+def test_details_keep_scroll_position_while_downloading(window):
+    task = window.ctx.queue._tasks[_add(window, 1)[0].id]
+    task.error_message = "很長的訊息\n" * 60
+    window.table.queue_model.upsert(task.snapshot())
+    window.table.selectRow(0)
+    window._update_details()
+    bar = window.details.verticalScrollBar()
+    bar.setValue(bar.maximum() // 2)
+    position = bar.value()
+    assert position > 0
+    task.stage = "下載中"
+    window._on_queue_event("task_progress", task.snapshot())
+    assert bar.value() == position
+
+
+def test_tab_leaves_url_box(window):
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    QTest.keyClick(window.url_input, Qt.Key.Key_Tab)
+    assert window.url_input.toPlainText() == ""
+
+
+def test_relative_download_folder_is_rejected(window, dialogs, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    window.folder_edit.setText("我的影片")
+    assert window._ensure_output_dir() is None
+    assert "完整的資料夾路徑" in dialogs.text() and not (tmp_path / "我的影片").exists()
+
+
+def test_main_window_fits_small_or_scaled_screens(window):
+    """1366 像素寬的筆電在 125～150% 縮放時，可用寬度只有約 911～1093；原本最小寬度 1159，會超出螢幕。"""
+    from yt_media_tool.gui.queue_table import COL_TITLE, MIN_TITLE_WIDTH
+
+    _add(window, 1)
+    assert window.minimumSizeHint().width() <= 900
+    window.resize(900, 560)
+    assert window.table.columnWidth(COL_TITLE) >= MIN_TITLE_WIDTH
+
+
+def test_settings_wheel_does_not_change_unfocused_fields(window, qtbot):
+    from PySide6.QtCore import QPoint, QPointF, Qt
+    from PySide6.QtGui import QWheelEvent
+    from PySide6.QtWidgets import QApplication
+
+    dialog = SettingsDialog(window.ctx.settings, window)
+    qtbot.addWidget(dialog)
+    before = dialog.result_settings()
+    for field in (dialog.max_concurrent, dialog.mp4_quality, dialog.default_format, dialog.rate_limit):
+        for delta in (120, -120):
+            QApplication.sendEvent(field, QWheelEvent(
+                QPointF(5, 5), QPointF(5, 5), QPoint(0, 0), QPoint(0, delta), Qt.MouseButton.NoButton,
+                Qt.KeyboardModifier.NoModifier, Qt.ScrollPhase.NoScrollPhase, False))
+    assert dialog.result_settings() == before
+
+
+def test_closed_dialogs_are_released(window, qtbot, monkeypatch):
+    from PySide6.QtWidgets import QDialog
+
+    from yt_media_tool.gui.history_dialog import HistoryDialog
+
+    monkeypatch.setattr(HistoryDialog, "exec", lambda self: 0)
+    for _ in range(5):
+        window.open_history()
+    qtbot.waitUntil(lambda: len(window.findChildren(QDialog)) == 0, timeout=2000)

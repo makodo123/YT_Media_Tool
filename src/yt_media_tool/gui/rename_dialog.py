@@ -162,8 +162,12 @@ class RenameDialog(QDialog):
 
     def _set_all(self, checked: bool) -> None:
         state = Qt.CheckState.Checked if checked else Qt.CheckState.Unchecked
+        self.table.blockSignals(True)  # 否則每改一列都重新計算全部，上千個檔案時畫面會停住數秒
         for row in range(self.table.rowCount()):
             self.table.item(row, COL_OLD).setCheckState(state)
+        self.table.blockSignals(False)
+        self.table.viewport().update()
+        self._update_buttons()
 
     def _update_buttons(self) -> None:
         count = len(self.checked_plans())

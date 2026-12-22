@@ -262,3 +262,72 @@ def test_context_forgets_completed_tasks_whose_files_were_deleted(tmp_path, monk
     finally:
         monkeypatch.undo()
         ctx.close(timeout=1)
+
+
+def test_corrupt_database_is_reported_and_can_be_set_aside(tmp_path):
+    """資料庫損毀（停電、磁碟錯誤）：原本拋出未處理的 sqlite3 錯誤，程式打不開。改名保留後可重新建立。"""
+    from yt_media_tool.storage.database import DatabaseCorruptError, set_aside
+
+    path = tmp_path / "db.sqlite3"
+    path.write_bytes(b"not a database" * 100)
+    with pytest.raises(DatabaseCorruptError):
+        Database(path)
+    kept = set_aside(path)
+    assert kept.read_bytes().startswith(b"not a database") and not path.exists()
+    Database(path).close()
+
+    # 被截斷的資料庫：開得起來但內容已損毀，也要在啟動時就發現
+    big = Database(tmp_path / "cut.sqlite3")
+    for i in range(50):
+        big.set_setting(f"k{i}", "v" * 3000)
+    big._conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    big.close()
+    data = (tmp_path / "cut.sqlite3").read_bytes()
+    (tmp_path / "cut.sqlite3").write_bytes(data[:len(data) // 3])
+    with pytest.raises(DatabaseCorruptError):
+        Database(tmp_path / "cut.sqlite3")
+
+
+def test_deleting_one_folder_keeps_records_of_other_folders(tmp_path):
+    """使用者換過下載資料夾：刪掉最近用的 B 時，A 的檔案還在，A 的紀錄與等待中的任務不可一起清掉。"""
+    from yt_media_tool.app_context import create_context
+    from yt_media_tool.core.playlist_files import SETTING_KEY
+    from yt_media_tool.core.task_models import DownloadTask, MediaFormat, TaskStatus
+
+    ctx = create_context(tmp_path / "db.sqlite3")
+    try:
+        a, b = tmp_path / "A", tmp_path / "B"
+        a.mkdir()
+        kept_file = a / "keep.mp4"
+        kept_file.write_bytes(b"x")
+
+        def task(folder, name="", status=TaskStatus.COMPLETED):
+            t = DownloadTask(url="https://youtu.be/dQw4w9WgXcQ", media_format=MediaFormat.MP4, quality="720",
+                             output_dir=str(folder), status=status, output_path=str(folder / name) if name else "")
+            ctx.db.insert_task(t)
+            if name:
+                ctx.db.add_history(t)
+            return t.id
+
+        keep = {task(a, "keep.mp4"), task(a, status=TaskStatus.WAITING)}
+        task(b, "gone.mp4")
+        task(b / "歌單", status=TaskStatus.FAILED)
+        ctx.db.set_setting(SETTING_KEY, [{"id": "1", "folder": str(a)}, {"id": "2", "folder": str(b / "歌單")}])
+        ctx.settings.download_dir = str(b)
+        assert ctx.reset_if_download_dir_missing() == 3
+        assert {t.id for t in ctx.db.load_tasks()} == keep
+        assert [r["output_path"] for r in ctx.db.list_history()] == [str(kept_file)]
+        assert [x["id"] for x in ctx.db.get_setting(SETTING_KEY)] == ["1"]
+    finally:
+        ctx.close(timeout=1)
+
+
+@pytest.mark.parametrize("key,value", [("default_mp3_quality", ["x"]), ("default_mp4_quality", {}),
+                                       ("cookies_source", {"a": 1}), ("max_concurrent", None)])
+def test_settings_with_wrong_types_fall_back_to_defaults(tmp_path, key, value):
+    from yt_media_tool.storage.settings import AppSettings, SettingsStore
+
+    db = Database(tmp_path / "db.sqlite3")
+    db.set_setting(f"settings.{key}", value)
+    assert getattr(SettingsStore(db).load(), key) == getattr(AppSettings(), key)
+    db.close()

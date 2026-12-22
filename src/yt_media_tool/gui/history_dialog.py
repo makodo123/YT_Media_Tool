@@ -23,6 +23,8 @@ from yt_media_tool.utils import system_open
 # 重新下載：(網址, 格式, 品質, 影片名稱)
 RedownloadCallback = Callable[[str, MediaFormat, str, str], None]
 
+HISTORY_LIMIT = 2000
+
 
 def _local_time(iso: str) -> str:
     try:
@@ -47,7 +49,8 @@ class HistoryDialog(QDialog):
         self.search.setPlaceholderText("搜尋影片名稱、網址或檔名")
         self.search.setClearButtonEnabled(True)
         self.search.textChanged.connect(self._apply_filter)
-        hint = QLabel("雙擊已完成的項目可在檔案總管中顯示檔案；按右鍵可複製網址或重新下載。")
+        hint = QLabel("雙擊已完成的項目可在檔案總管中顯示檔案；按右鍵可複製網址或重新下載。"
+                      f"最多顯示最近 {HISTORY_LIMIT} 筆。")
         hint.setObjectName("hintLabel")
 
         self.table = QTableWidget(0, len(self.HEADERS), self)
@@ -83,7 +86,7 @@ class HistoryDialog(QDialog):
         self.reload()
 
     def reload(self) -> None:
-        self._rows = self._db.list_history()
+        self._rows = self._db.list_history(HISTORY_LIMIT)
         self.table.setRowCount(len(self._rows))
         for r, row in enumerate(self._rows):
             try:

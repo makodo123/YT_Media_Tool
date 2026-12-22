@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "yt-media-tool"
-version = "2.12.1"
+version = "2.12.2"
 description = "YT Media Tool V2.0 — Windows 11 桌面 YouTube 影音下載工具（PySide6 + yt-dlp + FFmpeg）"
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
@@ -19,7 +19,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest==9.2.0", "pytest-qt==4.5.0", "ruff==0.17.7", "pyinstaller==6.22.3"]
+dev = ["pytest==9.2.0", "pytest-qt==4.5.0", "ruff==0.17.8", "pyinstaller==6.22.3"]
 
 [project.gui-scripts]
 yt-media-tool = "yt_media_tool.app:main"

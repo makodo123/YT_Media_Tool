@@ -44,7 +44,7 @@ from yt_media_tool.gui.qt_bridge import QueueEventBridge
 from yt_media_tool.gui.safe_text import plain
 from yt_media_tool.gui.queue_table import ACTION_CANCEL, ACTION_OPEN, ACTION_RETRY, QueueTableView
 from yt_media_tool.gui import update_dialog
-from yt_media_tool.gui.settings_dialog import MAX_AUTO_DOWNLOADS, SettingsDialog
+from yt_media_tool.gui.settings_dialog import MAX_AUTO_DOWNLOADS, RELATIVE_FOLDER_MESSAGE, SettingsDialog
 from yt_media_tool.gui.update_dialog import UpdateDialog, UpdateView
 from yt_media_tool.gui.workers import BackgroundJob
 from yt_media_tool.storage.settings import AppSettings
@@ -89,6 +89,7 @@ class MainWindow(QMainWindow):
         self._closing = False
         self._busy_expanding = False
         self._last_completed_dir: str | None = None
+        self._details_task_id: int | None = None  # 詳細資訊目前顯示的任務（同一個任務更新時保留捲動位置）
         self._batch_counts = {"completed": 0, "failed": 0}  # 自上次佇列全部結束以來的完成 / 失敗筆數
         self._tray: QSystemTrayIcon | None = None
         self._update_job: BackgroundJob | None = None
@@ -228,6 +229,8 @@ class MainWindow(QMainWindow):
             "貼上或從瀏覽器拖曳 YouTube 影片、Shorts 或播放清單網址；可一次貼上多行，重複網址會自動去除。\n"
             "含有播放清單的網址會列出清單中的影片，讓您勾選要下載哪些。")
         self.url_input.setFixedHeight(90)
+        self.url_input.setTabChangesFocus(True)  # Tab 移到下一個欄位，不在網址中插入定位字元
+        self.url_input.setAccessibleName("YouTube 網址（可多行）")
         # 拖曳交給主視窗處理：一律另起一行附加，避免插入到既有網址中間
         self.url_input.setAcceptDrops(False)
         url_layout.addWidget(self.url_input)
@@ -248,6 +251,8 @@ class MainWindow(QMainWindow):
         self.clip_start_edit.setPlaceholderText("開始 0:00")
         self.clip_end_edit = QLineEdit()
         self.clip_end_edit.setPlaceholderText("結束（結尾）")
+        self.clip_start_edit.setAccessibleName("片段開始時間")
+        self.clip_end_edit.setAccessibleName("片段結束時間")
         for edit in (self.clip_start_edit, self.clip_end_edit):
             edit.setFixedWidth(96)
             edit.setEnabled(False)
@@ -291,6 +296,8 @@ class MainWindow(QMainWindow):
         self.add_button.clicked.connect(self.add_from_input)
         fmt_layout.addWidget(self.mp4_radio)
         fmt_layout.addWidget(self.mp3_radio)
+        self.quality_combo.setAccessibleName("品質")
+        self.folder_edit.setAccessibleName("儲存至（下載資料夾）")
         fmt_layout.addWidget(QLabel("品質："))
         fmt_layout.addWidget(self.quality_combo)
         fmt_layout.addWidget(self.subtitles_check)
@@ -304,6 +311,8 @@ class MainWindow(QMainWindow):
 
         # ---- 佇列 ----
         self.table = QueueTableView()
+        self.table.setAccessibleName("下載佇列")
+        self.table.setTabKeyNavigation(False)  # Tab 離開表格到下一個元件；表格內用方向鍵移動
         self.table.actionTriggered.connect(self._on_row_action)
         self.table.doubleClicked.connect(lambda index: self.play(self.table.queue_model.task_at(index.row())))
         self.table.customContextMenuRequested.connect(self._show_context_menu)
@@ -317,6 +326,8 @@ class MainWindow(QMainWindow):
 
         self.details = QTextEdit()
         self.details.setReadOnly(True)
+        self.details.setAccessibleName("任務詳細資訊")
+        self.details.setTabChangesFocus(True)
         self.details.setPlaceholderText("選取任務以檢視詳細資訊與錯誤訊息")
         splitter = QSplitter(Qt.Orientation.Vertical)
         splitter.addWidget(self.table)
@@ -341,18 +352,21 @@ class MainWindow(QMainWindow):
                                       "只從佇列移除紀錄，不會刪除已下載的檔案；進行中的任務需先取消。")
         self.remove_button.clicked.connect(self.remove_selected)
         self.overall_label = QLabel()
+        self.overall_label.setWordWrap(True)  # 視窗較窄時換行，不把視窗撐得比螢幕寬
+        self.overall_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         self.overall_bar = QProgressBar()
         self.overall_bar.setRange(0, 1000)
-        self.overall_bar.setFixedWidth(300)
+        self.overall_bar.setMinimumWidth(235)
+        self.overall_bar.setMaximumWidth(300)
+        self.overall_bar.setAccessibleName("整體進度")
         self.overall_bar.setFormat("整體 %p%")
         self.overall_bar.setToolTip("這一批下載的進度：佇列全部結束後再加入的任務算新的一批，之前已完成的不算。\n"
                                     "失敗與取消的任務不會再下載，也不算在內（進度條上會註明不計幾筆）。")
         for w in (self.pause_button, self.cancel_all_button, self.retry_button, self.clear_button,
                   self.remove_button):
             controls.addWidget(w)
-        controls.addStretch(1)
-        controls.addWidget(self.overall_label)
-        controls.addWidget(self.overall_bar)
+        controls.addWidget(self.overall_label, 1)
+        controls.addWidget(self.overall_bar, 1)
         root.addLayout(controls)
 
         self.setCentralWidget(central)
@@ -404,6 +418,7 @@ class MainWindow(QMainWindow):
             self._apply_settings_to_ui(previous)
             self._refresh_dependency_banner()
             self.statusBar().showMessage("設定已儲存", 4000)
+        dialog.deleteLater()
 
     def _browse_folder(self) -> None:
         chosen = QFileDialog.getExistingDirectory(self, "選擇下載資料夾", self.folder_edit.text() or str(Path.home()))
@@ -944,6 +959,9 @@ class MainWindow(QMainWindow):
         if not folder:
             QMessageBox.warning(self, "下載資料夾", "請先選擇下載資料夾。")
             return None
+        if not Path(folder).is_absolute():
+            QMessageBox.warning(self, "下載資料夾", RELATIVE_FOLDER_MESSAGE.format(folder=folder))
+            return None
         try:
             Path(folder).mkdir(parents=True, exist_ok=True)
         except OSError as exc:
@@ -1150,14 +1168,19 @@ class MainWindow(QMainWindow):
         else:
             destination = f"儲存位置：{folder}"
         dialog = PlaylistPickerDialog(groups, MAX_PLAYLIST_ITEMS, self, destination=destination)
-        if not dialog.exec():
+        accepted = dialog.exec()
+        names, selected = dialog.custom_names(), dialog.selected_by_group()
+        dialog.deleteLater()
+        if not accepted:
             return None
-        self._custom_names = dialog.custom_names()
-        return dialog.selected_by_group()
+        self._custom_names = names
+        return selected
 
     def open_converter(self, files: list[Path] | None = None) -> ConvertDialog:
         """開啟「本機檔案轉 MP3」（非強制回應視窗，轉檔時仍可操作主視窗）。"""
         if self._convert_dialog is None or not self._convert_dialog.isVisible():
+            if self._convert_dialog is not None:
+                self._convert_dialog.deleteLater()
             self._convert_dialog = ConvertDialog(self.ctx.current_tools(), self.ctx.settings.default_mp3_quality, self)
         dialog = self._convert_dialog
         if files and not dialog.is_running():
@@ -1170,6 +1193,7 @@ class MainWindow(QMainWindow):
     def open_rename_dialog(self) -> RenameDialog:
         """整理舊檔案的歌名（預設掃描目前的下載資料夾）。"""
         dialog = RenameDialog(self.folder_edit.text(), self, on_renamed=self.on_files_renamed)
+        dialog.finished.connect(dialog.deleteLater)
         dialog.show()
         dialog.scan()
         return dialog
@@ -1201,7 +1225,9 @@ class MainWindow(QMainWindow):
             self.ctx.apply_settings(dataclasses.replace(self.ctx.settings, download_dir=saved))
 
     def open_history(self) -> None:
-        HistoryDialog(self.ctx.db, self, on_redownload=self.redownload).exec()
+        dialog = HistoryDialog(self.ctx.db, self, on_redownload=self.redownload)
+        dialog.exec()
+        dialog.deleteLater()  # 以主視窗為 parent 的對話框不會自動釋放，反覆開啟會一直占用記憶體
 
     def redownload(self, url: str, fmt: MediaFormat, quality: str, title: str = "") -> list[DownloadTask]:
         """從歷史紀錄重新下載：以相同格式與品質加入佇列，存到目前的下載資料夾。"""
@@ -1292,7 +1318,9 @@ class MainWindow(QMainWindow):
         box.setDefaultButton(skip)
         box.exec()
         clicked = box.clickedButton()
-        return "skip" if clicked is skip else "again" if clicked is again else None
+        answer = "skip" if clicked is skip else "again" if clicked is again else None
+        box.deleteLater()
+        return answer
 
     # ================= 佇列操作 =================
     def _on_row_action(self, task_id: int, action: str) -> None:
@@ -1567,14 +1595,21 @@ class MainWindow(QMainWindow):
             lines.append(f"完成時間：{_local_time(task.completed_at)}")
         if task.error_message and not failed:
             lines += ["", "訊息：", task.error_message]
-        self.details.setPlainText("\n".join(lines))
+        text = "\n".join(lines)
+        if text == self.details.toPlainText():
+            return  # 下載中每秒更新多次：內容沒變就不重設，否則會清掉使用者選取的文字並捲回最上面
+        bar = self.details.verticalScrollBar()
+        position = bar.value() if self._details_task_id == task.id else 0
+        self._details_task_id = task.id
+        self.details.setPlainText(text)
+        bar.setValue(position)
 
     # ================= 啟動與關閉 =================
     def restore_queue(self, ask: bool = True) -> int:
         """載入上次未完成的任務；有未完成任務時詢問是否繼續下載。"""
         if cleared := self.ctx.reset_if_download_dir_missing():
             folder = self.ctx.settings.download_dir
-            message = f"儲存資料夾「{folder}」已不存在，已清除下載清單與下載紀錄共 {cleared} 筆"
+            message = f"儲存資料夾「{folder}」已不存在，已清除其中的下載清單與下載紀錄共 {cleared} 筆"
             self.statusBar().showMessage(message, 20000)
         elif forgotten := self.ctx.forget_deleted_files():
             self.statusBar().showMessage(f"有 {forgotten} 個已下載的檔案已被刪除，已從下載清單與紀錄中移除", 20000)

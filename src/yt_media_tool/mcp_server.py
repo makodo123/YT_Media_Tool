@@ -382,7 +382,7 @@ class McpServer:
             else:
                 try:
                     message = json.loads(line.decode("utf-8"))
-                except ValueError:
+                except (ValueError, RecursionError):  # RecursionError：巢狀過深的 JSON
                     response = _error(None, -32700, "Parse error")
                 else:
                     if isinstance(message, list):  # 舊版協定的批次請求

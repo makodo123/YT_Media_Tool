@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import sys
 
 from yt_media_tool import APP_DISPLAY_NAME, APP_ID, __version__
@@ -17,6 +18,12 @@ TOO_NEW_DATA_MESSAGE = (
     "這台電腦上的設定與紀錄是由較新版本的 YT Media Tool 建立的，這個版本比較舊，無法開啟。\n\n"
     "請安裝最新版（設定、佇列與歷史紀錄都會保留）：\n"
     "https://github.com/makodo123/YT_Media_Tool/releases/latest"
+)
+
+CORRUPT_DATA_MESSAGE = (
+    "儲存設定、下載清單與歷史紀錄的資料庫檔案已損毀（例如停電或磁碟錯誤），無法讀取。\n\n"
+    "要重新建立嗎？設定會恢復預設值，下載清單與歷史紀錄會清空；\n"
+    "已下載的影片與音樂不受影響，損毀的檔案會改名保留。"
 )
 
 
@@ -52,7 +59,7 @@ def main(argv: list[str] | None = None) -> int:
         print(updates.launch_installer(Path(argv[index + 1])))
         return 0
 
-    from PySide6.QtCore import QLockFile, QTimer
+    from PySide6.QtCore import QLockFile, QThreadPool, QTimer
     from PySide6.QtGui import QIcon
     from PySide6.QtWidgets import QApplication, QMessageBox
 
@@ -60,7 +67,9 @@ def main(argv: list[str] | None = None) -> int:
     from yt_media_tool.gui.i18n import install_qt_translations
     from yt_media_tool.gui.main_window import MainWindow
     from yt_media_tool.gui.theme import apply_dark_theme
-    from yt_media_tool.storage.database import DatabaseError, DatabaseTooNewError
+    from yt_media_tool.storage.database import (
+        DatabaseCorruptError, DatabaseError, DatabaseTooNewError, set_aside,
+    )
 
     app = QApplication(argv)
     app.setApplicationName(APP_ID)
@@ -81,14 +90,25 @@ def main(argv: list[str] | None = None) -> int:
 
     paths.clear_private_temp()  # 上次異常結束留下的 cookies.txt 副本等
     try:
-        ctx = create_context(start_paused=True)
+        try:
+            ctx = create_context(start_paused=True)
+        except DatabaseCorruptError:
+            log.exception("資料庫已損毀")
+            answer = QMessageBox.question(None, APP_DISPLAY_NAME, CORRUPT_DATA_MESSAGE)
+            if answer != QMessageBox.StandardButton.Yes:
+                return 2
+            try:
+                log.warning("損毀的資料庫已改名保留：%s", set_aside(paths.database_path()))
+            except OSError as exc:
+                raise DatabaseError(f"無法改名損毀的資料庫：{exc}") from exc
+            ctx = create_context(start_paused=True)
     except DatabaseTooNewError:
         log.exception("資料庫是由較新版本建立的")
         QMessageBox.critical(None, APP_DISPLAY_NAME, TOO_NEW_DATA_MESSAGE)
         return 2
     except DatabaseError as exc:
         log.exception("資料庫初始化失敗")
-        QMessageBox.critical(None, APP_DISPLAY_NAME, f"無法開啟資料庫：\n{exc}\n\n日誌：{log_path}")
+        QMessageBox.critical(None, APP_DISPLAY_NAME, f"無法開啟資料庫：\n{exc}\n\n記錄檔：{log_path}")
         return 2
 
     # 上次被強制結束時留在下載資料夾的暫存檔（在背景處理：網路磁碟沒連線時可能要等一下）
@@ -114,4 +134,10 @@ def main(argv: list[str] | None = None) -> int:
     code = app.exec()
     lock.unlock()
     log.info("程式結束，代碼 %s", code)
+    if not QThreadPool.globalInstance().waitForDone(1500):
+        # 例如正在讀取播放清單、檢查新版本時關閉：Qt 會等背景工作做完（網路逾時可能好幾分鐘）才讓程序結束，
+        # 期間工作管理員仍看得到程式、安裝程式也會以為還在執行。資料已在關閉視窗時存好，直接結束
+        log.info("背景工作尚未完成，直接結束程序")
+        logging.shutdown()
+        os._exit(code)
     return code

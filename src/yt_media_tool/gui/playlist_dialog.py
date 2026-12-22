@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QAbstractItemView, QDialog, QDialogButtonBox, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QPushButton,
-    QTreeWidget, QTreeWidgetItem, QTreeWidgetItemIterator, QVBoxLayout, QWidget,
+    QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget,
 )
 
 from yt_media_tool.core.downloader import PlaylistEntry
@@ -84,6 +84,7 @@ class PlaylistPickerDialog(QDialog):
         tools.addWidget(select_none)
         tools.addWidget(self.select_new)
 
+        self._items: list[QTreeWidgetItem] = []  # 所有影片項目（依清單順序）
         self.tree = QTreeWidget()
         self.tree.setColumnCount(4)
         self.tree.setHeaderLabels(["影片名稱", "預計檔名（點兩下可修改）", "長度", "已下載"])
@@ -139,6 +140,7 @@ class PlaylistPickerDialog(QDialog):
             item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsEditable)
             item.setCheckState(COL_TITLE, Qt.CheckState.Checked if checked else Qt.CheckState.Unchecked)
             item.setData(COL_TITLE, UrlRole, entry.url)
+            self._items.append(item)
             item.setData(COL_TITLE, AutoNameRole, name)
             item.setData(COL_TITLE, DownloadedRole, bool(downloaded))
             item.setToolTip(COL_TITLE, plain(f"{entry.title}\n{entry.url}" if entry.title else entry.url))
@@ -152,13 +154,7 @@ class PlaylistPickerDialog(QDialog):
             self.tree.editItem(item, COL_NAME)
 
     def _entry_items(self) -> list[QTreeWidgetItem]:
-        items = []
-        iterator = QTreeWidgetItemIterator(self.tree)
-        while (item := iterator.value()) is not None:
-            if item.data(COL_TITLE, UrlRole):
-                items.append(item)
-            iterator += 1
-        return items
+        return self._items
 
     def _apply_filter(self, text: str) -> None:
         keyword = text.strip().lower()

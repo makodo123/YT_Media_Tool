@@ -158,7 +158,7 @@ def clean_title(info: dict, channel_fallback: bool = True) -> CleanTitle | None:
     if track and artists:
         return CleanTitle(_squash(", ".join(str(a) for a in artists[:3])), _squash(track))
 
-    title = str(info.get("title") or "")
+    title = re.sub(r"[\x00-\x1f]", " ", str(info.get("title") or ""))  # \x00 是下面標記括號位置用的字元
     channel = clean_channel(str(info.get("channel") or info.get("uploader") or ""))
     text, kept = _strip_noise(title)
     if not text and not kept:

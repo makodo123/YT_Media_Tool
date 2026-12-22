@@ -146,3 +146,19 @@ def test_explain_error_unwraps_ytdlp_exc_info():
     inner = OSError(errno.ENOSPC, "No space left on device")
     wrapped = DownloadError("ERROR: unable to write data", exc_info=(type(inner), inner, None))
     assert "磁碟空間不足" in explain_error(wrapped)
+
+
+def test_video_id_does_not_affect_error_explanation():
+    """影片 ID 是隨機字元，剛好含有 DRM / SSL / ffmpeg 時不可被誤判。"""
+    assert "影片不存在" in explain_error(RuntimeError("ERROR: [youtube] xxDRMxxxxx: Video unavailable"))
+    assert "網路" not in explain_error(RuntimeError("ERROR: [youtube] aaSSLaaaaaa: Something odd"))
+    assert "DRM 數位版權" in explain_error(RuntimeError("ERROR: [youtube] abc: This video is DRM protected"))
+
+
+def test_read_only_disk_and_interrupted_download_are_explained():
+    import errno
+
+    assert "唯讀" in explain_error(OSError(errno.EROFS, "Read-only file system", "/x"))
+    assert "同名的檔案" in explain_error(FileExistsError(errno.EEXIST, "File exists", "/x"))
+    assert "網路連線失敗" in explain_error(
+        RuntimeError("ERROR: [download] Got error: 98304 bytes read, 1245515 more expected. Giving up after 5 retries"))

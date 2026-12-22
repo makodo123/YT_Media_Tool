@@ -8,7 +8,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from enum import Enum
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import SplitResult, parse_qs, urlsplit
 
 
 class UrlKind(str, Enum):
@@ -98,6 +98,15 @@ class UrlParseError(ValueError):
     pass
 
 
+def _split_url(text: str) -> tuple[SplitResult, str]:
+    """urlsplit 遇到格式錯誤的網址（例如「https://[abc」）會拋出 ValueError：一律轉成 UrlParseError。"""
+    try:
+        parts = urlsplit(text)
+        return parts, (parts.hostname or "").lower()
+    except ValueError as exc:
+        raise UrlParseError("不是有效的網址") from exc
+
+
 _VIDEO_ID = re.compile(r"^[A-Za-z0-9_-]{11}$")
 # 清單 ID 長度不一：一般清單 34 碼，「稍後觀看」WL、「喜歡的影片」LL、「我的合輯」RDMM 等只有 2～4 碼
 _PLAYLIST_ID = re.compile(r"^[A-Za-z0-9_-]{2,64}$")
@@ -136,10 +145,9 @@ def parse_url(raw: str) -> ParsedUrl:
         else:
             raise UrlParseError("不是有效的網址")
 
-    parts = urlsplit(text)
+    parts, host = _split_url(text)
     if parts.scheme.lower() not in ("http", "https"):
         raise UrlParseError(f"不支援的通訊協定：{parts.scheme}（僅支援 http / https）")
-    host = (parts.hostname or "").lower()
     if not host:
         raise UrlParseError("不是有效的網址")
     query = parse_qs(parts.query)
@@ -194,8 +202,8 @@ def parse_channel_url(raw: str) -> str:
         text = f"https://www.youtube.com/{text}"
     elif "://" not in text and _DOMAIN_LIKE.match(text):
         text = "https://" + text
-    parts = urlsplit(text)
-    if parts.scheme.lower() not in ("http", "https") or (parts.hostname or "").lower() not in _YOUTUBE_HOSTS:
+    parts, host = _split_url(text)
+    if parts.scheme.lower() not in ("http", "https") or host not in _YOUTUBE_HOSTS:
         raise UrlParseError("請貼上 YouTube 頻道網址，例如 https://www.youtube.com/@帳號")
     match = _CHANNEL_PATH.match(parts.path or "")
     if not match:

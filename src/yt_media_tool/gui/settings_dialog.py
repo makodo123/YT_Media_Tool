@@ -7,11 +7,11 @@ from pathlib import Path
 
 from collections.abc import Callable
 
-from PySide6.QtCore import Qt, QThreadPool
+from PySide6.QtCore import QEvent, QObject, Qt, QThreadPool
 from PySide6.QtWidgets import (
-    QAbstractItemView, QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFileDialog,
-    QFormLayout, QFrame, QGroupBox, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem,
-    QMessageBox, QPushButton, QScrollArea, QSpinBox, QVBoxLayout, QWidget,
+    QAbstractItemView, QAbstractSpinBox, QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox,
+    QDoubleSpinBox, QFileDialog, QFormLayout, QFrame, QGroupBox, QHBoxLayout, QInputDialog, QLabel, QLineEdit,
+    QListWidget, QListWidgetItem, QMessageBox, QPushButton, QScrollArea, QSpinBox, QVBoxLayout, QWidget,
 )
 
 from yt_media_tool.core import converter
@@ -29,6 +29,8 @@ from yt_media_tool.storage.settings import (
     MAX_AUTO_CHANNELS, MAX_CONCURRENT, MAX_RATE_LIMIT_MBPS, MIN_CONCURRENT, WARN_CONCURRENT, AppSettings,
 )
 
+RELATIVE_FOLDER_MESSAGE = ("請輸入完整的資料夾路徑（例如 D:\\影片），或按「瀏覽…」選擇。\n\n"
+                           "目前輸入的是「{folder}」，不是完整路徑，檔案會存到找不到的地方。")
 CONCURRENT_WARNING = "3 部以上較容易被 YouTube 要求驗證，遇到時請調回 1–2。"
 MAX_AUTO_DOWNLOADS = 10  # 與 MainWindow 相同：AI 助理每批最多自動加入佇列的影片數
 
@@ -207,7 +209,7 @@ class SettingsDialog(QDialog):
             "• Firefox：先在 Firefox 登入 YouTube，程式會直接讀取，最穩定。\n"
             "• cookies.txt：用瀏覽器擴充功能匯出後在此指定（Chrome / Edge 請用這個方式，"
             "因為新版的加密讓程式無法直接讀取）；程式只使用副本，不會修改原檔。\n"
-            "本程式不會另外保存、記錄或傳送 cookies 內容。")
+            "本程式不會另外儲存、記錄或傳送 cookies 內容。")
         cookies_note.setObjectName("hintLabel")
         cookies_note.setWordWrap(True)
         cookies_group = QGroupBox("YouTube 登入資訊（選用）")
@@ -298,11 +300,22 @@ class SettingsDialog(QDialog):
         scroll.setFrameShape(QFrame.Shape.NoFrame)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         scroll.setWidget(content)
+        # 捲動設定內容時，滑鼠經過下拉選單或數字欄會改到設定值：沒有點選（取得焦點）的欄位不接受滾輪
+        for field in content.findChildren(QComboBox) + content.findChildren(QAbstractSpinBox):
+            field.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+            field.installEventFilter(self)
         layout = QVBoxLayout(self)
         layout.addWidget(scroll, 1)
         layout.addWidget(buttons)
         self._check_ffmpeg()
         self._fit_to_screen(content)
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
+        if (event.type() == QEvent.Type.Wheel and isinstance(watched, (QComboBox, QAbstractSpinBox))
+                and not watched.hasFocus()):
+            event.ignore()  # 交給外層的捲動區域
+            return True
+        return super().eventFilter(watched, event)
 
     def _fit_to_screen(self, content: QWidget) -> None:
         """依內容決定高度，但不超過螢幕可用高度的 90%。"""
@@ -341,6 +354,9 @@ class SettingsDialog(QDialog):
         folder = self.download_dir.text().strip()
         if not folder:
             QMessageBox.warning(self, "設定", "請指定下載資料夾。")
+            return
+        if not Path(folder).is_absolute():
+            QMessageBox.warning(self, "設定", RELATIVE_FOLDER_MESSAGE.format(folder=folder))
             return
         try:
             Path(folder).mkdir(parents=True, exist_ok=True)
@@ -475,7 +491,7 @@ class SettingsDialog(QDialog):
         QMessageBox.information(
             self, "AI 助理",
             f"已加入 {config.name}。\n\n"
-            "1. 按「儲存」保存設定（已同時勾選「允許 AI 助理」）。\n"
+            "1. 按「儲存」套用設定（已同時勾選「允許 AI 助理」）。\n"
             f"2. 完全結束 {config.name} 後重新開啟{how_to_quit}。\n\n"
             "原本的設定檔已備份在同一個資料夾（檔名結尾為「.ytmt-backup-日期」）。")
 

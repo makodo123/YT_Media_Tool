@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import re
 
-from PySide6.QtCore import QAbstractTableModel, QEvent, QModelIndex, QPersistentModelIndex, QRect, Qt, Signal
-from PySide6.QtGui import QColor, QMouseEvent
+from PySide6.QtCore import (
+    QAbstractTableModel, QEvent, QItemSelection, QItemSelectionModel, QModelIndex, QPersistentModelIndex, QRect, Qt,
+    Signal,
+)
+from PySide6.QtGui import QColor, QMouseEvent, QResizeEvent
 from PySide6.QtWidgets import (
     QAbstractItemView, QApplication, QHeaderView, QStyle, QStyledItemDelegate, QStyleOptionButton,
     QStyleOptionProgressBar, QStyleOptionViewItem, QTableView,
@@ -17,6 +20,8 @@ from yt_media_tool.gui.theme import STATUS_COLORS
 
 COLUMNS = ["編號", "影片名稱", "格式", "品質", "進度", "速度", "剩餘時間", "狀態", "操作"]
 COL_ID, COL_TITLE, COL_FORMAT, COL_QUALITY, COL_PROGRESS, COL_SPEED, COL_ETA, COL_STATUS, COL_ACTIONS = range(9)
+
+MIN_TITLE_WIDTH = 180
 
 ACTION_CANCEL = "cancel"
 ACTION_RETRY = "retry"
@@ -119,8 +124,8 @@ class QueueTableModel(QAbstractTableModel):
                 return plain(f"{task.display_title}\n{task.url}")
             if col == COL_QUALITY and task.actual_quality:
                 return f"目標：{task.quality_text}\n實際：{task.actual_quality}"
-            if col == COL_STATUS and task.error_message:
-                return task.error_message
+            if col == COL_STATUS:
+                return plain(task.error_message) if task.error_message else status_text(task)
         if role == Qt.ItemDataRole.ForegroundRole and col == COL_STATUS:
             return QColor(STATUS_COLORS.get(task.status.value, "#e6e9ee"))
         if role == Qt.ItemDataRole.TextAlignmentRole and col in (COL_ID, COL_FORMAT, COL_SPEED, COL_ETA):
@@ -187,7 +192,9 @@ class ProgressDelegate(QStyledItemDelegate):
         bar.progress = int(task.progress * 10)
         bar.text = f"{task.progress:.1f}%"
         bar.textVisible = True
-        bar.state = option.state | QStyle.StateFlag.State_Enabled
+        bar.textAlignment = Qt.AlignmentFlag.AlignCenter
+        # 必須指定水平：Qt 6 以 State_Horizontal 判斷方向，沒有時會由下往上填滿
+        bar.state = option.state | QStyle.StateFlag.State_Enabled | QStyle.StateFlag.State_Horizontal
         bar.palette = option.palette
         if task.status in (TaskStatus.FAILED, TaskStatus.CANCELLED):
             bar.palette.setColor(bar.palette.ColorRole.Highlight, QColor("#6b4040"))
@@ -270,6 +277,40 @@ class QueueTableView(QTableView):
         for col, width in {COL_ID: 50, COL_FORMAT: 55, COL_QUALITY: 185, COL_PROGRESS: 120, COL_SPEED: 90,
                            COL_ETA: 75, COL_STATUS: 150, COL_ACTIONS: 150}.items():
             self.setColumnWidth(col, width)
+        # 重新排序、暫停、重試時整個表格會重設：記住選取的任務，重設後恢復（否則連按「上移」要一直重選）
+        self._saved_selection: tuple[list[int], int | None] = ([], None)
+        self.queue_model.modelAboutToBeReset.connect(self._save_selection)
+        self.queue_model.modelReset.connect(self._restore_selection)
+
+    def resizeEvent(self, event: QResizeEvent) -> None:
+        super().resizeEvent(event)
+        # 影片名稱欄平常填滿剩餘寬度；視窗太窄時固定最小寬度（改用水平捲軸），否則名稱會縮到看不見
+        header = self.horizontalHeader()
+        others = sum(header.sectionSize(c) for c in range(len(COLUMNS)) if c != COL_TITLE)
+        narrow = self.viewport().width() - others < MIN_TITLE_WIDTH
+        mode = QHeaderView.ResizeMode.Interactive if narrow else QHeaderView.ResizeMode.Stretch
+        if header.sectionResizeMode(COL_TITLE) != mode:
+            header.setSectionResizeMode(COL_TITLE, mode)
+        if narrow:
+            self.setColumnWidth(COL_TITLE, MIN_TITLE_WIDTH)
+
+    def _save_selection(self) -> None:
+        current = self.current_task()
+        self._saved_selection = (self.selected_task_ids(), current.id if current else None)
+
+    def _restore_selection(self) -> None:
+        ids, current_id = self._saved_selection
+        selection = QItemSelection()
+        last = len(COLUMNS) - 1
+        for task_id in ids:
+            row = self.queue_model.row_of(task_id)
+            if row is not None:
+                selection.select(self.queue_model.index(row, 0), self.queue_model.index(row, last))
+        model = self.selectionModel()
+        current_row = self.queue_model.row_of(current_id) if current_id is not None else None
+        if current_row is not None:
+            model.setCurrentIndex(self.queue_model.index(current_row, 0), QItemSelectionModel.SelectionFlag.NoUpdate)
+        model.select(selection, QItemSelectionModel.SelectionFlag.ClearAndSelect)
 
     def selected_task_ids(self) -> list[int]:
         rows = sorted({index.row() for index in self.selectionModel().selectedRows()})

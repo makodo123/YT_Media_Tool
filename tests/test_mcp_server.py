@@ -202,3 +202,15 @@ def test_add_urls_message_mentions_auto_channels(data_db):
                                             mcp_auto_channels=[{"id": "UCaaaaaaaaaaaaaaaaaaaaaa", "name": "x"}]))
     message = call(server, "add_urls_to_input", urls=[f"https://youtu.be/{VID}"])["structuredContent"]["message"]
     assert "自動下載頻道" in message
+
+
+def test_deeply_nested_json_does_not_stop_server(tmp_path):
+    import io
+
+    from yt_media_tool.mcp_server import McpServer
+
+    out = io.BytesIO()
+    ping = b'{"jsonrpc":"2.0","id":1,"method":"ping"}\n'
+    McpServer(tmp_path / "none.sqlite3").serve(io.BytesIO(b"[" * 200_000 + b"\n" + ping), out)
+    replies = out.getvalue().splitlines()
+    assert b"Parse error" in replies[0] and b'"result"' in replies[-1]

@@ -1,6 +1,8 @@
 import pytest
 
-from yt_media_tool.core.url_parser import UrlKind, UrlParseError, parse_url, parse_urls, split_input
+from yt_media_tool.core.url_parser import (
+    UrlKind, UrlParseError, parse_channel_url, parse_url, parse_urls, split_input,
+)
 
 VID = "dQw4w9WgXcQ"
 LIST = "PLabcdefghij123456"
@@ -173,3 +175,12 @@ def test_parse_channel_url_rejects_non_channels(raw):
 
     with pytest.raises(UrlParseError):
         parse_channel_url(raw)
+
+
+@pytest.mark.parametrize("text", ["https://[abc", "https://[::1", "https://[x]/watch?v=dQw4w9WgXcQ", "http://a]b@[c"])
+def test_malformed_urls_are_reported_not_raised(text):
+    """格式錯誤的網址（urlsplit 會拋 ValueError）：列為不支援，不可讓輸入框的即時偵測或加入佇列出錯。"""
+    result = parse_urls(f"{text}\nhttps://youtu.be/dQw4w9WgXcQ")
+    assert [p.video_id for p in result.valid] == ["dQw4w9WgXcQ"]
+    with pytest.raises(UrlParseError):
+        parse_channel_url(text)

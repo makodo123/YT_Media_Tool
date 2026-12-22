@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import functools
 import http.server
+import itertools
 import shutil
 import subprocess
 import threading
@@ -307,3 +308,115 @@ def test_custom_file_name_sets_filename_and_tags(media_server, tmp_path):
     assert result.title == "亂七八糟的標題"
     tags = {k.lower(): v for k, v in _probe_json(result.output_path)["format"].get("tags", {}).items()}
     assert tags.get("title") == "倔強 (2024 live)" and tags.get("artist") == "五月天"
+
+
+class _RangeHandler(http.server.BaseHTTPRequestHandler):
+    """支援續傳（Range）並可指定拒絕（403）或中途斷線的伺服器。"""
+
+    root = None
+    rules: dict  # 檔名 → 函式（第幾次請求 → 403、下載比例或 None）；由 fixture 為每個測試建立
+    requests: list
+
+    def log_message(self, *args):
+        pass
+
+    def do_GET(self):
+        import re
+
+        name = self.path.strip("/")
+        data = (self.root / name).read_bytes()
+        match = re.match(r"bytes=(\d+)-", self.headers.get("Range") or "")
+        start = int(match[1]) if match else 0
+        self.requests.append((name, start))
+        rule = self.rules.get(name, lambda n: None)(sum(1 for n, _ in self.requests if n == name))
+        if rule == 403:
+            self.send_error(403)
+            return
+        self.send_response(206 if match else 200)
+        if match:
+            self.send_header("Content-Range", f"bytes {start}-{len(data) - 1}/{len(data)}")
+        self.send_header("Content-Length", str(len(data) - start))
+        self.end_headers()
+        body = data[start:int(len(data) * rule)] if rule else data[start:]
+        try:
+            for i in range(0, len(body), 16384):
+                self.wfile.write(body[i:i + 16384])
+                time.sleep(0.03)  # 夠慢才會送出多次進度
+        except OSError:
+            pass
+        if rule:
+            self.close_connection = True
+
+
+@pytest.fixture
+def forbidden_server(tmp_path):
+    root = tmp_path / "srv"
+    root.mkdir()
+    ffmpeg = shutil.which("ffmpeg")
+    for name, freq in (("a140.m4a", 440), ("a139.m4a", 880)):
+        subprocess.run([ffmpeg, "-v", "error", "-f", "lavfi", "-i", f"sine=frequency={freq}:duration=10", "-c:a", "aac",
+                        "-b:a", "128k", str(root / name)], check=True)
+    subprocess.run([ffmpeg, "-v", "error", "-f", "lavfi", "-i", "testsrc=duration=10:size=640x360:rate=25", "-c:v",
+                    "libx264", "-pix_fmt", "yuv420p", "-b:v", "600k", str(root / "v137.mp4")], check=True)
+    handler = type("Handler", (_RangeHandler,), {"root": root, "rules": {}, "requests": []})
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield handler, f"http://127.0.0.1:{server.server_address[1]}", root
+    server.shutdown()
+
+
+def _formats_downloader(base, root, names):
+    import yt_dlp
+
+    def fmt(name):
+        audio = name.startswith("a")
+        return {"format_id": name[1:4], "url": f"{base}/{name}", "ext": name.rsplit(".", 1)[1], "protocol": "http",
+                "filesize": (root / name).stat().st_size, "vcodec": "none" if audio else "avc1.4d",
+                "acodec": "mp4a.40.2" if audio else "none", "quality": int(name[1:4]),  # 讓 yt-dlp 優先選 140
+                **({"abr": int(name[1:4])} if audio else {"height": 360})}
+
+    class WithFormats(yt_dlp.YoutubeDL):
+        def extract_info(self, url, *args, **kwargs):
+            return self.process_ie_result({"id": "x", "title": "t", "extractor": "x", "extractor_key": "X",
+                                           "webpage_url": url, "duration": 10, "formats": [fmt(n) for n in names]},
+                                          download=False)
+
+    tools = converter.find_ffmpeg()
+    no_wait = {"http": lambda n: 0}
+    return Downloader(tools_provider=lambda: tools, js_runtime_provider=converter.JsRuntimeInfo,
+                      ydl_factory=WithFormats, extra_options={"proxy": "", "retry_sleep_functions": no_wait})
+
+
+def test_mp3_switching_format_does_not_mix_two_sources(forbidden_server, tmp_path, monkeypatch):
+    """音訊下載到一半後一直被拒（403）→ 改用另一種格式：必須從頭下載，不可接在舊格式的半截檔案後面。"""
+    from yt_media_tool.core import downloader as downloader_mod
+
+    monkeypatch.setattr(downloader_mod, "FORBIDDEN_RETRY_DELAY", 0)
+    handler, base, root = forbidden_server
+    handler.rules["a140.m4a"] = lambda n: 0.6 if n == 1 else 403
+    out = tmp_path / "out"
+    result = _formats_downloader(base, root, ["a139.m4a", "a140.m4a"]).download(
+        task("u", out, MediaFormat.MP3, "192"), CancelToken(), lambda u: None)
+    # 先下載到 60% 斷線、續傳被拒、重新取得連結後再被拒 → 換格式並從頭下載
+    assert [name for name, _ in handler.requests] == ["a140.m4a"] * 3 + ["a139.m4a"]
+    assert handler.requests[1][1] > 0 and handler.requests[-1][1] == 0, handler.requests
+    pcm = subprocess.run([shutil.which("ffmpeg"), "-v", "error", "-ss", "1", "-t", "1", "-i", str(result.output_path),
+                          "-ac", "1", "-ar", "8000", "-f", "s16le", "-"], capture_output=True, check=True).stdout
+    samples = memoryview(pcm).cast("h")
+    crossings = sum(1 for i in range(1, len(samples)) if samples[i - 1] < 0 <= samples[i])
+    assert crossings > 700  # 開頭就是新音源（880 Hz），不是舊的 440 Hz
+
+
+def test_progress_does_not_restart_after_forbidden(forbidden_server, tmp_path, monkeypatch):
+    """影片下載完、音訊被拒一次後續傳：進度從中斷處繼續，不從 0% 重來；影片不重新下載。"""
+    from yt_media_tool.core import downloader as downloader_mod
+
+    monkeypatch.setattr(downloader_mod, "FORBIDDEN_RETRY_DELAY", 0)
+    handler, base, root = forbidden_server
+    handler.rules["a140.m4a"] = lambda n: 403 if n == 1 else None
+    seen = []
+    _formats_downloader(base, root, ["a140.m4a", "v137.mp4"]).download(
+        task("u", tmp_path / "out"), CancelToken(), lambda u: seen.append(u.progress))
+    values = [p for p in seen if p]
+    assert len(values) > 5 and all(b >= a - 1 for a, b in itertools.pairwise(values)), values
+    assert [r for r in handler.requests if r[0] == "v137.mp4"] == [("v137.mp4", 0)]

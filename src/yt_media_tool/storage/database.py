@@ -14,6 +14,7 @@ import sqlite3
 import threading
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -97,6 +98,22 @@ class DatabaseTooNewError(DatabaseError):
     """資料庫是由較新版本的程式建立的（例如裝回舊版）；需安裝新版才能開啟。"""
 
 
+class DatabaseCorruptError(DatabaseError):
+    """資料庫檔案已損毀（例如停電、磁碟錯誤）；需改名保留後重新建立。"""
+
+
+def set_aside(path: Path) -> Path:
+    """把損毀的資料庫（含 -wal / -shm）改名保留，讓程式可以重新建立；回傳改名後的主檔。不刪除任何檔案。"""
+    stamp = f"{datetime.now():%Y%m%d-%H%M%S}"
+    target = path.with_name(f"{path.name}.corrupt-{stamp}")
+    os.replace(path, target)
+    for suffix in ("-wal", "-shm"):
+        extra = path.with_name(path.name + suffix)
+        if extra.exists():
+            os.replace(extra, target.with_name(target.name + suffix))
+    return target
+
+
 class Database:
     def __init__(self, path: Path | str) -> None:
         self.path = Path(path) if str(path) != ":memory:" else path
@@ -109,10 +126,21 @@ class Database:
         except sqlite3.Error as exc:
             raise DatabaseError(f"無法開啟資料庫 {path}：{exc}") from exc
         self._conn.row_factory = sqlite3.Row
-        self._conn.execute("PRAGMA foreign_keys = ON")
-        if isinstance(self.path, Path):
-            self._conn.execute("PRAGMA journal_mode = WAL")
-        self.migrate()
+        try:
+            self._conn.execute("PRAGMA foreign_keys = ON")
+            if isinstance(self.path, Path):
+                self._conn.execute("PRAGMA journal_mode = WAL")
+            check = self._conn.execute("PRAGMA quick_check(1)").fetchone()
+            if check is None or check[0] != "ok":
+                raise DatabaseCorruptError(f"資料庫檔案已損毀：{path}")
+            self.migrate()
+        except sqlite3.Error as exc:
+            self._conn.close()  # 不關閉的話，Windows 上無法改名
+            damaged = isinstance(exc, sqlite3.DatabaseError) and not isinstance(exc, sqlite3.OperationalError)
+            raise (DatabaseCorruptError if damaged else DatabaseError)(f"無法開啟資料庫 {path}：{exc}") from exc
+        except DatabaseError:
+            self._conn.close()
+            raise
 
     # ---- 基礎 ----
     @contextmanager
@@ -123,7 +151,8 @@ class Database:
                 yield self._conn
                 self._conn.execute("COMMIT")
             except BaseException:
-                self._conn.execute("ROLLBACK")
+                if self._conn.in_transaction:  # BEGIN 就失敗時沒有交易，ROLLBACK 會蓋掉真正的錯誤
+                    self._conn.execute("ROLLBACK")
                 raise
 
     def _query(self, sql: str, params: tuple | dict = ()) -> list[sqlite3.Row]:
@@ -233,12 +262,22 @@ class Database:
                     removed_tasks = len(gone)
         return removed_tasks
 
-    def clear_tasks_and_history(self) -> int:
-        """清空下載清單與下載紀錄（同一個交易）；回傳刪除的總筆數。設定不受影響。"""
+    def clear_records_of_folder(self, folder: str, is_gone: Callable[[str], bool]) -> int:
+        """儲存資料夾已被刪除：清除位於該資料夾的任務與紀錄，以及檔案已不存在或沒有檔案的紀錄；回傳總筆數。
+
+        存在其他資料夾、檔案還在的紀錄與等待中的任務保留（使用者可能只刪了最近一次使用的資料夾）。
+        """
+        def inside(path: str) -> bool:
+            return replace_path_prefix(path, folder, folder) is not None
+
         with self.transaction() as conn:
-            tasks = conn.execute("DELETE FROM download_tasks").rowcount
-            history = conn.execute("DELETE FROM download_history").rowcount
-        return tasks + history
+            tasks = [(r["id"],) for r in conn.execute("SELECT id, output_dir, output_path FROM download_tasks")
+                     if inside(r["output_dir"]) or (r["output_path"] and is_gone(r["output_path"]))]
+            history = [(r["id"],) for r in conn.execute("SELECT id, output_path FROM download_history")
+                       if not r["output_path"] or inside(r["output_path"]) or is_gone(r["output_path"])]
+            conn.executemany("DELETE FROM download_tasks WHERE id = ?", tasks)
+            conn.executemany("DELETE FROM download_history WHERE id = ?", history)
+        return len(tasks) + len(history)
 
     def get_task(self, task_id: int) -> DownloadTask | None:
         rows = self._query("SELECT * FROM download_tasks WHERE id = ?", (task_id,))

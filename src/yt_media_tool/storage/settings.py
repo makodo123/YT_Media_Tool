@@ -55,9 +55,9 @@ class AppSettings:
             s.max_concurrent = defaults.max_concurrent
         if s.default_format not in (MediaFormat.MP4.value, MediaFormat.MP3.value):
             s.default_format = defaults.default_format
-        if s.default_mp3_quality not in MP3_QUALITIES:
+        if not isinstance(s.default_mp3_quality, str) or s.default_mp3_quality not in MP3_QUALITIES:
             s.default_mp3_quality = defaults.default_mp3_quality
-        if s.default_mp4_quality not in MP4_QUALITIES:
+        if not isinstance(s.default_mp4_quality, str) or s.default_mp4_quality not in MP4_QUALITIES:
             s.default_mp4_quality = defaults.default_mp4_quality
         if not isinstance(s.download_dir, str) or not s.download_dir.strip():
             s.download_dir = defaults.download_dir
@@ -81,7 +81,7 @@ class AppSettings:
         s.skipped_update_version = s.skipped_update_version if isinstance(s.skipped_update_version, str) else ""
         s.pending_update_version = s.pending_update_version if isinstance(s.pending_update_version, str) else ""
         s.ffmpeg_dir = s.ffmpeg_dir if isinstance(s.ffmpeg_dir, str) else ""
-        if s.cookies_source not in COOKIE_SOURCES:
+        if not isinstance(s.cookies_source, str) or s.cookies_source not in COOKIE_SOURCES:
             s.cookies_source = defaults.cookies_source
         s.cookies_file = s.cookies_file if isinstance(s.cookies_file, str) else ""
         return s
