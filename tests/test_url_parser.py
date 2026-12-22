@@ -92,7 +92,7 @@ def test_parse_urls_removes_duplicates_and_reports_invalid():
     assert len(result.duplicates) == 4
     assert len(result.invalid) == 1
     assert "不支援的網站" in result.invalid[0].reason
-    assert result.has_playlists
+    assert any(p.playlist_id for p in result.valid)
 
 
 def test_video_in_playlist_is_distinct_from_plain_video():

@@ -288,10 +288,6 @@ class _ProgressAggregator:
         return max(0.0, min(100.0, pct))
 
 
-def _escape_outtmpl(text: str) -> str:
-    return text.replace("%", "%%")
-
-
 def _remove_tree(path: Path, attempts: int = 5) -> None:
     """刪除暫存資料夾；Windows 上檔案可能短暫被鎖定，因此重試數次。"""
     for i in range(attempts):

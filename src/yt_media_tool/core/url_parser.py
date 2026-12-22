@@ -89,10 +89,6 @@ class ParseResult:
     duplicates: list[str] = field(default_factory=list)
     ignored: list[str] = field(default_factory=list)  # 不是網址的文字（例如一起貼上的歌名、留言），不視為錯誤
 
-    @property
-    def has_playlists(self) -> bool:
-        return any(p.kind in (UrlKind.PLAYLIST, UrlKind.VIDEO_IN_PLAYLIST) for p in self.valid)
-
 
 class UrlParseError(ValueError):
     pass

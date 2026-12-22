@@ -1777,12 +1777,13 @@ def test_mcp_requests_are_discarded_when_disabled(window):
 
 
 def test_settings_dialog_mcp_option(qtbot, window):
-    from PySide6.QtWidgets import QApplication
+    from PySide6.QtWidgets import QApplication, QPushButton
 
     dialog = SettingsDialog(window.ctx.settings, window)
     qtbot.addWidget(dialog)
     assert not dialog.mcp_enabled.isChecked() and "--mcp" in dialog.mcp_command.text()
-    dialog._copy_mcp_command()
+    copy = next(b for b in dialog.mcp_command.parentWidget().findChildren(QPushButton) if b.text() == "複製")
+    copy.click()
     assert QApplication.clipboard().text() == dialog.mcp_command.text()
     dialog.mcp_enabled.setChecked(True)
     assert dialog.result_settings().mcp_enabled is True

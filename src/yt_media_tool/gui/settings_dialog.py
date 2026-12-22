@@ -433,9 +433,6 @@ class SettingsDialog(QDialog):
         for item in self.auto_channels.selectedItems():
             self.auto_channels.takeItem(self.auto_channels.row(item))
 
-    def _copy_mcp_command(self) -> None:
-        self._copy_text(self.mcp_command)
-
     @staticmethod
     def _copy_text(edit: QLineEdit) -> None:
         QApplication.clipboard().setText(edit.text())

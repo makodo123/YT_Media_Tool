@@ -27,7 +27,6 @@ class AppSettings:
     open_folder_on_complete: bool = False
     keep_history: bool = True
     ffmpeg_dir: str = ""  # 自訂 FFmpeg 位置（空白表示自動偵測）
-    playlist_confirm_threshold: int = 1  # 播放清單展開時一律提示確認
     cookies_source: str = "none"  # YouTube 登入資訊來源：none / firefox / file
     cookies_file: str = ""  # cookies_source 為 file 時的 cookies.txt 路徑
     embed_metadata: bool = True  # 寫入標題、演出者並以影片縮圖作為封面

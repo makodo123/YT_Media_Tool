@@ -154,11 +154,6 @@ def _fetch_from_api(timeout: float, opener: Opener) -> LatestRelease | None:
     return LatestRelease(text, setup_name, digest)
 
 
-def fetch_latest_version(timeout: float = 10.0, opener: Opener = urllib.request.urlopen) -> str | None:
-    release = fetch_latest_release(timeout, opener)
-    return release.version if release else None
-
-
 def is_installed_build() -> bool:
     """是否為安裝版（安裝程式會在程式資料夾放 unins000.exe）；免安裝版與開發環境無法自動安裝。"""
     return paths.is_frozen() and (paths.executable_dir() / "unins000.exe").is_file()

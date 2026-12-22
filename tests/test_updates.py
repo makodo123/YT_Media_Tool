@@ -31,7 +31,7 @@ class _Response(io.BytesIO):
         return None
 
 
-def test_fetch_latest_version_reads_tag_name():
+def test_fetch_latest_release_reads_tag_name():
     seen = {}
 
     def opener(request, timeout):
@@ -39,14 +39,14 @@ def test_fetch_latest_version_reads_tag_name():
         seen["agent"] = request.get_header("User-agent")
         return _Response(json.dumps({"tag_name": "v9.8.7", "html_url": "https://evil.example"}).encode())
 
-    assert updates.fetch_latest_version(timeout=5, opener=opener) == "9.8.7"
+    assert updates.fetch_latest_release(timeout=5, opener=opener).version == "9.8.7"
     assert seen["url"] == updates.LATEST_RELEASE_API and seen["timeout"] == 5
     assert seen["agent"].startswith("YT-Media-Tool/")
 
 
 @pytest.mark.parametrize("payload", [{"tag_name": "nightly"}, {"message": "Not Found"}, ["x"]])
-def test_fetch_latest_version_ignores_unexpected_payload(payload):
-    assert updates.fetch_latest_version(opener=lambda request, timeout: _Response(json.dumps(payload).encode())) is None
+def test_fetch_latest_release_ignores_unexpected_payload(payload):
+    assert updates.fetch_latest_release(opener=lambda request, timeout: _Response(json.dumps(payload).encode())) is None
 
 
 # ---- 下載與驗證（假的 opener，不連線網路） ----

@@ -35,7 +35,3 @@ def setup_logging(level: int = logging.INFO, directory: Path | None = None,
 
     _configured = True
     return log_path
-
-
-def get_logger(name: str) -> logging.Logger:
-    return logging.getLogger(name)
