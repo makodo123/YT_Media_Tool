@@ -153,3 +153,24 @@ def test_build_installer_command(tmp_path):
     setup.write_bytes(b"abc")
     digest = module.write_sha256(setup)
     assert (tmp_path / "x-setup.exe.sha256").read_text(encoding="ascii") == f"{digest}  x-setup.exe\n"
+
+
+def test_docs_state_bundled_ffmpeg_version():
+    """發行說明（也附在安裝包中）與第三方授權說明的 FFmpeg 版本，必須是實際隨附的版本。"""
+    import json
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    version = json.loads((root / "packaging" / "ffmpeg_manifest.json").read_text(encoding="utf-8-sig"))["version"]
+    assert f"FFmpeg / FFprobe {version}（" in (root / "docs" / "RELEASE_NOTES.md").read_text(encoding="utf-8")
+    assert f"| FFmpeg / FFprobe | {version}（" in (root / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
+
+
+def test_readme_links_work_outside_the_repository():
+    """README 會附在安裝包中，那裡沒有 docs 資料夾，授權檔也叫 LICENSE.txt：連結要用完整網址或頁內錨點。"""
+    import re
+    from pathlib import Path
+
+    text = (Path(__file__).resolve().parents[1] / "README.md").read_text(encoding="utf-8")
+    links = re.findall(r"\]\(([^)\s]+)\)", text)
+    assert links and [link for link in links if not link.startswith(("https://", "#"))] == []

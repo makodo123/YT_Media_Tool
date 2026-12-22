@@ -53,7 +53,7 @@ Windows 10 / 11 的 YouTube 影音下載工具（繁體中文介面）。貼上 
 
 | 功能 | 說明 |
 |---|---|
-| 貼上網址 | 可一次貼上多個網址，或直接從瀏覽器把網址拖曳進視窗；在瀏覽器複製 YouTube 網址後切回程式會自動帶入（可在設定關閉）。網址可以連同其他文字一起貼上（例如聊天訊息裡的「推薦這首 https://youtu.be/… 很好聽」或附歌名的清單），程式只會取出其中的 YouTube 網址。同一部影片的不同網址寫法會自動去除重複；不支援的網址會逐一說明原因 |
+| 貼上網址 | 可一次貼上多個網址，或直接從瀏覽器把網址拖曳進視窗；在瀏覽器複製 YouTube 網址後切回程式會自動帶入（可在設定關閉）。網址可以連同其他文字一起貼上（例如聊天訊息裡的「推薦這首 https://youtu.be/… 很好聽」或附歌名的清單），程式只會取出其中的 YouTube 網址。同一部影片的不同網址寫法會自動去除重複；不支援的網址會逐一說明原因。按「加入佇列」或 Ctrl+Enter 開始下載 |
 | 格式與品質 | MP4：720p / 1080p / 最高可用解析度；MP3：128 / 192 / 320 kbps |
 | 播放清單 | 貼上播放清單網址（或播放清單中某首歌的網址），會列出清單中每首歌的名稱、長度與「預計檔名」（點兩下可修改），勾選要下載哪些（可搜尋、全選 / 全不選；一次最多 500 部）。從清單中某首歌的網址加入時，預設只勾選那一首。下載的歌存到以清單名稱命名的子資料夾，並產生依原順序排列的清單檔「清單名稱.m3u8」，音樂播放器可直接開啟（皆可在設定關閉） |
 | 播放清單同步 | 之前下載過（同格式、檔案還在）的歌在選歌視窗標示「✓ 已下載」並預設不勾選；再次加入同一個播放清單時，只會下載新加入的歌（也可按「只選未下載的」）。清單檔 .m3u8 會沿用原本那一個，並包含之前下載的歌 |
@@ -61,6 +61,7 @@ Windows 10 / 11 的 YouTube 影音下載工具（繁體中文介面）。貼上 
 | 只下載片段 | 勾選「只下載片段」並輸入開始 / 結束時間（例如 1:20～4:35；留白表示從頭或到結尾），只下載影片中的一段，適合從演唱會或節目中截出一首歌，不必下載整部影片。檔名會加上「（片段 1.20-4.35）」；一次用於一部影片 |
 | 字幕 | 主視窗勾選「下載字幕」後，MP4 會一併下載字幕，存成與影片同名的 .srt（優先順序：繁體中文 → 中文 → 簡體中文 → 英文；沒有時使用 YouTube 自動產生的字幕）。字幕下載失敗不影響影片 |
 | 速度上限 | 可在設定限制下載速度（例如 5 MB/s），避免佔滿網路；這是所有下載合計的上限，只有一部在下載時可用到全部，按「儲存」後立即生效 |
+| 中斷時自動接續 | 下載途中被 YouTube 中斷（例如下載到 90% 出現 HTTP 403）時，會自動重新連線並從中斷處接著下載，必要時改用另一種影音格式；仍然失敗才會顯示錯誤，可按「重試」 |
 | 同時下載數量 | 預設一次下載 1 部，可設定為 1～5 部（3 部以上較容易被 YouTube 要求驗證，一般建議 1～2 部） |
 
 **歌名與檔案整理**
@@ -76,7 +77,7 @@ Windows 10 / 11 的 YouTube 影音下載工具（繁體中文介面）。貼上 
 
 | 功能 | 說明 |
 |---|---|
-| 下載佇列 | 顯示每筆的影片名稱、格式、品質、進度、速度、剩餘時間與狀態；可單筆取消、全部取消、重試失敗的任務、清除已完成、右鍵上移 / 下移、暫停 / 開始佇列。雙擊已完成的任務直接播放；選取任務可在下方看到詳細資訊與失敗原因 |
+| 下載佇列 | 顯示每筆的影片名稱、格式、品質、進度、速度、剩餘時間與狀態；可單筆取消、全部取消（轉檔中也會立即停止）、重試失敗的任務、清除已完成、右鍵上移 / 下移、暫停 / 開始佇列。雙擊已完成的任務直接播放；選取任務可在下方看到詳細資訊與失敗原因 |
 | 批次操作 | 按住 Ctrl / Shift 多選（Ctrl+A 全選）後，可按「移除所選」或 Delete 鍵移除，也可用右鍵一次取消、重試或移除。移除只會刪除佇列中的紀錄，不會刪除已下載的檔案 |
 | 實際畫質 / 音質提示 | 影片本身沒有您選的解析度時，品質欄會顯示「1080p → 720p ⚠」；影片還有更高解析度時顯示「720p（最高 1080p）」。MP3 的原始音質低於您選的品質時顯示「192 kbps → 124 kbps ⚠」（轉成較高位元率也不會變好聽）。滑鼠停在品質欄上可看詳細說明 |
 | 完成通知 | 佇列全部下載完成時，如果程式不在最上層，工作列圖示會閃爍並顯示系統通知（可在設定關閉） |
@@ -94,7 +95,7 @@ Windows 10 / 11 的 YouTube 影音下載工具（繁體中文介面）。貼上 
 | 設定（工具 → 設定） | 下載資料夾（會記住上次使用的資料夾）、同時下載數量、速度上限、預設格式與品質、自動帶入剪貼簿網址、全部完成後開啟資料夾、完成通知、保留歷史紀錄、寫入歌名與封面、自動整理歌名、播放清單子資料夾、播放清單檔（.m3u8）、啟動時檢查新版本、有新版本時自動在背景下載、FFmpeg 資料夾、YouTube 登入資訊（選用）、AI 助理（MCP，選用） |
 | 已刪除的檔案 | 開啟程式時，已下載完成但檔案已被刪除的項目會自動從下載清單與下載紀錄移除，狀態列會說明移除了幾筆；失敗、取消與等待中的任務保留。檔案所在的隨身碟或網路磁碟沒有連接時不會移除 |
 | 儲存資料夾被刪除時 | 開啟程式時若設定的下載資料夾已不存在（例如您把整個資料夾刪掉），會自動清除存在該資料夾的下載清單與下載紀錄（其他資料夾中檔案還在的紀錄保留），狀態列會說明清除了幾筆；設定保留，下次下載時自動重新建立資料夾。資料夾在隨身碟或網路磁碟、而該磁碟沒有連接時不會清除 |
-| 檔案安全 | 下載過程都在隱藏的暫存資料夾中進行，完成並檢查檔案沒問題後，才放進下載資料夾；同名檔案會自動加上編號，**絕不覆蓋您原本的檔案**；取消或失敗時只清除這次的暫存檔 |
+| 檔案安全 | 下載過程都在隱藏的暫存資料夾中進行，完成並檢查檔案沒問題後，才放進下載資料夾；同名檔案會自動加上編號，**絕不覆蓋您原本的檔案**；標題太長、超過 Windows 路徑長度上限時會自動縮短檔名；取消或失敗時只清除這次的暫存檔 |
 
 ## AI 助理（MCP）
 
@@ -233,8 +234,8 @@ AI 助理帶入**這些頻道**的影片時會直接加入佇列開始下載，�
 
 ## 授權
 
-本專案以 [Apache License 2.0](LICENSE) 授權。隨附的第三方元件（FFmpeg、Qt、Deno 等）依其各自的授權散布，
-詳見 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)。
+本專案以 [Apache License 2.0](https://github.com/makodo123/YT_Media_Tool/blob/main/LICENSE) 授權。隨附的第三方元件（FFmpeg、Qt、Deno 等）依其各自的授權散布，
+詳見 [`THIRD_PARTY_NOTICES.md`](https://github.com/makodo123/YT_Media_Tool/blob/main/THIRD_PARTY_NOTICES.md)。
 
 ---
 
@@ -430,7 +431,7 @@ YT_Media_Tool/
 ├── requirements-lock.txt           含 SHA256 的完整鎖定檔（CI、發布、setup_windows.bat 用它安裝）
 ├── handoff.md                      開發交接文件（目前狀態、關鍵決定、注意事項）
 ├── src/yt_media_tool/
-│   ├── app.py                      進入點：日誌、單一執行個體鎖、Qt 中文翻譯、主視窗、--smoke-test、--mcp
+│   ├── app.py                      進入點：記錄檔、單一執行個體鎖、Qt 中文翻譯、主視窗、--smoke-test、--mcp
 │   ├── app_context.py              組合資料庫、設定、下載引擎與佇列
 │   ├── mcp_server.py               AI 助理（MCP）伺服器：stdio JSON-RPC、三個工具、收件資料夾
 │   ├── core/
@@ -439,7 +440,7 @@ YT_Media_Tool/
 │   │   ├── downloader.py           yt-dlp 下載引擎（暫存隔離、取消、驗證、不覆蓋移動）
 │   │   ├── converter.py            FFmpeg / FFprobe / Deno 偵測、媒體檢查、格式選擇
 │   │   ├── cookies.py              YouTube 登入資訊（cookies）設定
-│   │   ├── queue_manager.py        佇列排程、並行、取消、重試、保存與恢復（不依賴 Qt）
+│   │   ├── queue_manager.py        佇列排程、並行、取消、重試、儲存與恢復（不依賴 Qt）
 │   │   ├── title_cleanup.py        歌名自動整理（演出者 - 歌名）
 │   │   ├── batch_rename.py         整理舊檔案的歌名（預覽、改名、復原）
 │   │   ├── download_index.py       已下載過的影片（已下載過提醒、播放清單同步）
@@ -468,15 +469,16 @@ YT_Media_Tool/
 │   └── utils/
 │       ├── paths.py                AppData、隨附檔位置、安全檔名、檔名保留
 │       ├── system_open.py          開啟資料夾 / 在檔案總管中選取檔案
-│       ├── win_job.py              Windows Job Object：程式結束時終止 ffmpeg 等子程序
-│       └── logging_utils.py        日誌
+│       ├── win_job.py              Windows Job Object：取消或程式結束時終止 ffmpeg 等子程序
+│       └── logging_utils.py        記錄檔
 ├── tests/                          pytest（單元、GUI、離線整合）
 ├── scripts/                        setup_windows.bat、run_dev.bat、build_exe.bat、build_installer.bat / .py、
 │                                   fetch_ffmpeg.ps1、verify_dist.py、verify_installer.py、make_release_zip.py、
 │                                   ci_run.ps1、junit_annotations.py、make_icon.py
 ├── packaging/                      yt_media_tool.spec、version_info.txt（範本）、ffmpeg_manifest.json、
 │                                   installer.iss、installer_notice.txt、ChineseTraditional.isl
-├── .github/workflows/              windows-ci.yml、release.yml、ffmpeg-verify.yml、ffmpeg-candidates.yml
+├── .github/workflows/              windows-ci.yml、release.yml、ffmpeg-verify.yml、
+│                                   ffmpeg-candidates.yml、ffmpeg-mirror.yml
 ├── assets/                         app.ico、app.png、check.png（勾選方塊的打勾圖示）
 └── docs/                           WINDOWS_INTEGRATION_TESTS.md、RELEASE_NOTES.md
 ```
@@ -511,4 +513,4 @@ set QT_QPA_PLATFORM=offscreen
 - GitHub Actions（`.github/workflows/windows-ci.yml`）會在 `windows-latest` 上執行 ruff 與完整 pytest（含 FFmpeg 整合測試），
   再以與 Release 相同的流程打包（隨附 FFmpeg 與 Deno）、用發行資料夾中的 FFmpeg 實際轉檔並啟動 EXE，
   接著建立安裝程式並實際安裝 / 啟動 / 解除安裝；產出的 zip 與安裝程式可在該次執行的 Artifacts 下載。
-- Windows 實機整合測試清單：[`docs/WINDOWS_INTEGRATION_TESTS.md`](docs/WINDOWS_INTEGRATION_TESTS.md)
+- Windows 實機整合測試清單：[`docs/WINDOWS_INTEGRATION_TESTS.md`](https://github.com/makodo123/YT_Media_Tool/blob/main/docs/WINDOWS_INTEGRATION_TESTS.md)
