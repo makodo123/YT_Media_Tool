@@ -153,7 +153,8 @@ v2.8.1 改善自動更新的使用體驗：GitHub 查詢額度用完時改用網
 |---|---|
 | 轉檔 / 合併 / 只下載片段時按取消要等 FFmpeg 做完（實測 40 分鐘音訊轉 MP3 要 30 秒、片段下載 5.5 秒） | yt-dlp 以 `Popen.run` 一直等 FFmpeg，期間不呼叫 hook。`downloader._CancellablePopen` 繼承 `yt_dlp.utils.Popen`，只多了啟動時向目前執行緒的 `CancelToken` 登記（`_running` thread-local，`_cancellable(token)` 設定）；`CancelToken.cancel()` 立即 kill 已登記的程序，取消後才啟動的也會馬上終止。`_use_cancellable_popen()` 把 `yt_dlp.postprocessor.ffmpeg` 與 `yt_dlp.downloader.external` 的 `Popen` 換成它；**yt-dlp 改版找不到時不更動、下載照常**，由 `test_ytdlp_uses_cancellable_popen` 發現 |
 | FFmpeg 被終止後 yt-dlp 拋出各種錯誤 | `download()` 外層：`token.cancelled` 時任何例外都轉成 `DownloadCancelledError`，顯示「已取消」而不是「失敗」 |
-| Chocolatey / Scoop 的 ffmpeg.exe 是轉接程式（CI 測試環境就是，第一次推送 CI 50967401035 因此失敗：12.5 秒） | 只終止轉接程式時真正的 FFmpeg 仍在執行。`win_job.kill_process()`：Windows 上先以 Toolhelp 快照找出它直接啟動的**同名**子程序，一起終止；「本機檔案轉 MP3」的取消也改用它。隨附的 FFmpeg 是真正的執行檔，不受影響 |
+| Chocolatey / Scoop 的 ffmpeg.exe 是轉接程式（CI 測試環境就是，第一次推送 CI 50967401035 因此失敗：12.5 秒） | 只終止轉接程式時真正的 FFmpeg 仍在執行。`win_job.kill_process()`：Windows 上先以 Toolhelp 快照（`_process_list`）一層層找出它啟動的**同名**程序（`descendants`；轉接程式可能不只一層，虛擬環境的 python.exe 也是轉接程式，發布 run 50969203683 因此在 pytest 失敗，Release 沒有建立），一起終止；「本機檔案轉 MP3」的取消也改用它。隨附的 FFmpeg 是真正的執行檔，不受影響 |
+| CI 通過但發布失敗 | windows-ci 的測試用系統 Python、release 用 `.venv`，環境不同。windows-ci 的測試工作改為同樣建立 `.venv` |
 | 結果 | 都在 0.1 秒內停止，沒有殘留檔案或 FFmpeg；關閉程式（reason=shutdown）同樣受惠；同時進行的其他任務不受影響（`test_cancel_kills_only_processes_of_that_task`、`test_cancel_during_long_mp3_conversion_is_immediate`）。README 已知限制移除該項 |
 
 **v2.12.2**（使用者要求以終端使用者 / QA / UIUX / 資深工程師角度做第二輪全面審查；實際執行：真 yt-dlp＋支援 Range 與 403 的本機伺服器、模糊測試、隨機並行 / 隨機點擊、SIGKILL 復原、tmpfs 磁碟滿 / 唯讀、長時間執行）

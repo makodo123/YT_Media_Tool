@@ -619,7 +619,9 @@ def test_error_after_cancel_is_reported_as_cancelled(tmp_path):
 
 @pytest.mark.skipif(not __import__("sys").platform.startswith("win"), reason="轉接程式（shim）只在 Windows")
 def test_cancel_also_kills_process_started_by_shim(tmp_path):
-    """Chocolatey / Scoop 的 ffmpeg.exe 是轉接程式，會再啟動同名的真正程式：兩個都要終止。"""
+    """Chocolatey / Scoop 的 ffmpeg.exe 是轉接程式，會再啟動同名的真正程式：全部都要終止。
+
+    這裡用兩層轉接程式；在虛擬環境中執行時 python.exe 本身也是轉接程式，實際層數更多。"""
     import subprocess
     import sys
     import threading
@@ -629,7 +631,8 @@ def test_cancel_also_kills_process_started_by_shim(tmp_path):
 
     marker = tmp_path / "started"
     child = f"import pathlib, time; pathlib.Path({str(marker)!r}).touch(); time.sleep(60)"
-    shim = f"import subprocess, sys; subprocess.run([sys.executable, '-c', {child!r}])"
+    inner = f"import subprocess, sys; subprocess.run([sys.executable, '-c', {child!r}])"
+    shim = f"import subprocess, sys; subprocess.run([sys.executable, '-c', {inner!r}])"
     token, done = CancelToken(), []
 
     def work():
@@ -646,3 +649,17 @@ def test_cancel_also_kills_process_started_by_shim(tmp_path):
     token.cancel()
     thread.join(10)  # 真正的程式還在執行時會占用輸出管線，Popen.run 不會返回
     assert done
+
+
+def test_only_same_named_descendants_are_terminated():
+    from yt_media_tool.utils.win_job import descendants
+
+    processes = [
+        (10, 1, "ffmpeg.exe"), (11, 10, "FFmpeg.exe"), (12, 11, "ffmpeg.exe"),  # 轉接程式 → 轉接程式 → 真正的程式
+        (13, 10, "notepad.exe"), (14, 13, "ffmpeg.exe"),  # 不同名的程式與它啟動的，不可終止
+        (20, 1, "ffmpeg.exe"), (21, 20, "ffmpeg.exe"),  # 另一個下載任務的 FFmpeg
+        (30, 30, "ffmpeg.exe"),
+    ]
+    assert descendants(10, "ffmpeg.exe", processes) == [11, 12]
+    assert descendants(10, "ffmpeg", processes) == [11, 12]
+    assert descendants(30, "ffmpeg.exe", processes) == [] and descendants(99, "ffmpeg.exe", processes) == []

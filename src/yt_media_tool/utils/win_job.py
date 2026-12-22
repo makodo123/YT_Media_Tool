@@ -173,14 +173,14 @@ def kill_process(process: subprocess.Popen) -> None:
     """立即終止外部程序（FFmpeg）；已經結束的不受影響。
 
     Chocolatey、Scoop 等安裝的 ffmpeg.exe 只是轉接程式，會再啟動真正的 ffmpeg.exe；只終止轉接程式時，
-    真正的 FFmpeg 會繼續執行並占用檔案。因此在 Windows 上連同它啟動的「同名」子程序一起終止。
+    真正的 FFmpeg 會繼續執行並占用檔案。因此在 Windows 上連同它（一層層）啟動的「同名」程序一起終止。
     """
     children: list[int] = []
     if sys.platform.startswith("win") and process.poll() is None:
         try:
             args = process.args
             executable = args if isinstance(args, (str, bytes)) else next(iter(args))  # type: ignore[arg-type]
-            children = _child_pids(process.pid, os.path.basename(os.fsdecode(executable)))
+            children = descendants(process.pid, os.path.basename(os.fsdecode(executable)), _process_list())
         except Exception:  # 找不到子程序時仍要終止程序本身
             log.warning("無法列出程序 %s 的子程序", process.pid, exc_info=True)
     try:
@@ -191,8 +191,22 @@ def kill_process(process: subprocess.Popen) -> None:
         _terminate_pid(pid)
 
 
-def _child_pids(parent: int, name: str) -> list[int]:
-    """parent 直接啟動、執行檔名稱為 name 的程序（只比對同名，避免誤終止其他程式）。只在 Windows 呼叫。"""
+def descendants(root: int, name: str, processes: list[tuple[int, int, str]]) -> list[int]:
+    """root 啟動的程序，以及那些程序再啟動的程序（轉接程式可能不只一層）；只包含執行檔名稱為 name 的，
+    避免誤終止其他程式。processes 為（程序 ID, 上層程序 ID, 執行檔名稱）。"""
+    wanted = {name.lower(), f"{name.lower()}.exe"}
+    found: list[int] = []
+    parents = {root}
+    while parents:
+        level = {pid for pid, parent, exe in processes
+                 if parent in parents and exe.lower() in wanted and pid != root and pid not in found}
+        found += sorted(level)
+        parents = level
+    return found
+
+
+def _process_list() -> list[tuple[int, int, str]]:
+    """目前所有程序的（程序 ID, 上層程序 ID, 執行檔名稱）。只在 Windows 呼叫。"""
     import ctypes
     from ctypes import wintypes
 
@@ -204,7 +218,6 @@ def _child_pids(parent: int, name: str) -> list[int]:
             ("pcPriClassBase", wintypes.LONG), ("dwFlags", wintypes.DWORD), ("szExeFile", wintypes.WCHAR * 260),
         ]
 
-    wanted = {name.lower(), f"{name.lower()}.exe"}
     kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined]
     kernel32.CreateToolhelp32Snapshot.restype = ctypes.c_void_p
     kernel32.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
@@ -221,8 +234,7 @@ def _child_pids(parent: int, name: str) -> list[int]:
         entry.dwSize = ctypes.sizeof(PROCESSENTRY32W)
         more = kernel32.Process32FirstW(snapshot, ctypes.byref(entry))
         while more:
-            if entry.th32ParentProcessID == parent and entry.szExeFile.lower() in wanted:
-                found.append(int(entry.th32ProcessID))
+            found.append((int(entry.th32ProcessID), int(entry.th32ParentProcessID), str(entry.szExeFile)))
             more = kernel32.Process32NextW(snapshot, ctypes.byref(entry))
     finally:
         kernel32.CloseHandle(snapshot)

@@ -36,21 +36,24 @@ jobs:
           cache: pip
           cache-dependency-path: requirements*.txt
 
-      - name: 安裝相依套件
-        run: python -m pip install --require-hashes -r requirements-lock.txt
+      # 與 release.yml 相同，在虛擬環境中測試：環境不同時，CI 通過的測試可能在發布時才失敗
+      - name: 建立 .venv 並安裝相依套件
+        run: |
+          python -m venv .venv
+          .venv\Scripts\python.exe -m pip install --require-hashes -r requirements-lock.txt
 
       - name: 安裝 FFmpeg（整合測試使用）
         run: choco install ffmpeg --version 9.1.0 -y --no-progress
 
       - name: 靜態分析（ruff）
-        run: python -m ruff check src tests main.py scripts
+        run: .venv\Scripts\python.exe -m ruff check src tests main.py scripts
 
       - name: 執行 pytest（含本機 HTTP 整合測試，不連線 YouTube）
-        run: python -m pytest -ra --junitxml=test-results.xml
+        run: .venv\Scripts\python.exe -m pytest -ra --junitxml=test-results.xml
 
       - name: 將失敗測試轉為註解
         if: failure()
-        run: python scripts/junit_annotations.py test-results.xml
+        run: .venv\Scripts\python.exe scripts/junit_annotations.py test-results.xml
 
       - name: 上傳測試結果
         if: always()
