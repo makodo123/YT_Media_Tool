@@ -1,6 +1,6 @@
 # YT Media Tool 交接文件
 
-> 更新時間：2026-12-22（v2.12.3 正式版已發布，sha256 已核對；目前沒有進行中的開發）｜儲存庫：https://github.com/makodo123/YT_Media_Tool （分支 `main`，最新 commit 見 `git log`）
+> 更新時間：2026-12-22（v2.12.4 再一輪全面審查修正已推送，等待 CI 與發布 v2.12.4-beta.1）｜儲存庫：https://github.com/makodo123/YT_Media_Tool （分支 `main`，最新 commit 見 `git log`）
 > 使用者以**繁體中文**溝通，請全程使用繁體中文回覆，說明技術選項時用淺白比喻（使用者偏好見附錄 A）。
 
 本文件分五大項：**1. 任務目標**、**2. 已完成的內容與修改的檔案**、**3. 關鍵決定與原因**、
@@ -149,6 +149,20 @@ v2.8.1 改善自動更新的使用體驗：GitHub 查詢額度用完時改用網
 **使用者決定保留所有 beta 版本，不刪除**；2026-11-30 起改為**正式版發布後自動改成草稿（隱藏）**：`release.yml` 的「隱藏已被正式版取代的預先發行版本」步驟，把版本號不超過正式版的 beta 以 `PATCH draft=true` 改成草稿（檔案保留、只有維護者看得到；比正式版新的 beta 不動；失敗不影響發布）。對已發布的正式版標籤再按一次 Run workflow（例如 `v2.11.1`）會略過打包、只執行隱藏，可用來補隱藏舊的 beta。
 
 ### 2.3 各版改了什麼、改了哪些檔（新 → 舊）
+
+**v2.12.4**（使用者再次要求全面審查；這輪針對上一輪沒深入測的部分：整理歌名與復原、播放清單檔、AI 助理設定檔、更新下載、MCP 真程序、各對話框、路徑長度、v2.12.3 的取消機制）
+
+| 嚴重度 | 問題 | 處理 |
+|---|---|---|
+| Medium | Windows 路徑上限：清單名稱約 115 字以上＋標題 100 字時超過 259 字元，整部下載完搬移時才失敗並刪除 | `paths.max_stem_length(directory)`（預留 ` (9999)` 與字幕副檔名）；`_download` 依此截短標題並保留片段後綴；剩不到 `MIN_STEM_LENGTH`（20）時一開始就拋 ENAMETOOLONG。非 Windows 維持 150 |
+| Medium | .m3u8 中「#」開頭的檔名是註解，播放器會漏掉 | `playlist_files.entry_line()` 加「./」；`batch_rename._update_playlists` 兩種寫法都認得 |
+| Medium | 整理歌名資料夾留白 → `Path("")` 等於目前資料夾，會掃到不相干的檔案；本機轉檔可填相對路徑 | 兩個視窗都要求完整路徑（共用 `RELATIVE_FOLDER_MESSAGE`） |
+| Low | Claude 設定檔 `mcpServers: null`、無法儲存的字元、過深結構 → 未處理例外（按「加入」沒反應，原檔未受損） | `ai_clients` 處理 null，其餘轉 `ConfigError` |
+| Low | 更新下載途中斷線（`http.client.IncompleteRead` 不是 OSError）顯示英文 | `updates` 一併捕捉 `HTTPException` |
+| Low | 復原改名後，同名 MP3 / MP4 在 .m3u8 的顯示名稱配錯 | 顯示名稱跟著下一行的檔名改 |
+| Low | 對話框欄位沒有無障礙名稱、勾選方塊只有顏色、數字鍵盤 Ctrl+Enter 無效、用語（日誌 / 保存） | 設定 accessibleName；`assets/check.png`（spec 與 verify_dist 已加入）；`QShortcut("Ctrl+Enter")` |
+| 沒有問題 | 取消機制：真 FFmpeg 隨機取消 166 次，最久 0.38 秒，無誤判 / 壞檔 / 殘留；改名→復原 150 組隨機資料夾一致；Codex 設定檔 2,653 種組合沒有改到其他設定；更新檔竄改 / 截斷都被擋下；MCP 讀取與程式同時寫入 300 次無失敗；閒置 CPU 0.13% | |
+| 待更新 | Deno 2.9.10 於 2026-12-22 發布，PyPI 還沒有 | 更新內容是伺服器與 Node 相容功能，非安全公告；PyPI 上架後再更新 |
 
 **v2.12.3**（使用者：「改善長音訊轉 MP3 的取消速度」）
 
@@ -661,7 +675,8 @@ THIRD_PARTY_NOTICES.md              第三方授權
 - 2026-12-14：v2.12.1（說明 → 開啟記錄檔資料夾）beta.1 實測無誤後以 `v2.12.1` 發布正式版（Latest，sha256 已核對，beta 已自動隱藏），**使用者安裝正式版後確認無誤**。
 - 2026-12-22：v2.12.2（第二輪全面審查）beta.1 實測無誤後以 `v2.12.2` 發布正式版（release run 50958635389，Latest，sha256 已核對，beta 已自動隱藏），**使用者安裝正式版後確認無誤**。目前沒有進行中的開發。
 - 2026-12-22：使用者要求清理沒用到的小函式。移除 `_escape_outtmpl`、`get_logger`、`unique_output_path`、設定欄位 `playlist_confirm_threshold`（完全沒人用；資料庫中的舊值載入時會略過），以及只有測試在用的包裝 `fetch_latest_version`、`_copy_mcp_command`、`has_playlists`（測試改測實際使用的路徑）。`add_task`、`get_task`、`running_count`、`is_reserved`、`normalized`、`visible_rows` 是測試檢查狀態用的，刻意保留。沒有改版本號、不需要發布。（隨 v2.12.3 一起發布。）
-- 2026-12-22：v2.12.3（轉檔中取消立即停止）beta.1 實測無誤後以 `v2.12.3` 發布正式版（release run 50974719951，Latest，sha256 已核對，beta 已自動隱藏），**使用者安裝正式版後確認無誤**。目前沒有進行中的開發。
+- 2026-12-22：v2.12.3（轉檔中取消立即停止）beta.1 實測無誤後以 `v2.12.3` 發布正式版（release run 50974719951，Latest，sha256 已核對，beta 已自動隱藏），**使用者安裝正式版後確認無誤**。
+- **進行中：v2.12.4（再一輪全面審查）已推送，等 Windows CI 通過後請使用者以 tag `v2.12.4-beta.1` 發布**；實測重點：勾選方塊、數字鍵盤 Ctrl+Enter、一般下載、播放清單下載。
 - v2.9.0 正式版已發布，使用者實測下載無誤（beta.1 與正式版皆是）。
 - v2.8.2 正式版已發布，使用者實測下載無誤（beta.1 與正式版皆是）。
 - v2.8.1 正式版已發布，使用者從 v2.8.0 **自動更新**到 v2.8.1 成功，實測無誤。

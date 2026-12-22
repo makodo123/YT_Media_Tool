@@ -30,6 +30,11 @@ def same_folder(a: str, b: str) -> bool:
     return os.path.normcase(os.path.abspath(a)) == os.path.normcase(os.path.abspath(b))
 
 
+def entry_line(name: str) -> str:
+    """清單檔中的一行檔名。「#」開頭的行是註解，播放器會略過這首歌（例如「#1 開場.mp3」）：改寫成「./#1 開場.mp3」。"""
+    return f"./{name}" if name.startswith("#") else name
+
+
 class PlaylistFileStore:
     def __init__(self, db: Database) -> None:
         self._db = db
@@ -122,7 +127,7 @@ class PlaylistFileStore:
             batch["m3u"] = target.name
         lines = ["#EXTM3U"]
         for name in entries:
-            lines += [f"#EXTINF:-1,{Path(name).stem}", name]
+            lines += [f"#EXTINF:-1,{Path(name).stem}", entry_line(name)]
         temp = folder / f".ytmt_m3u_{uuid.uuid4().hex[:8]}.tmp"
         try:
             temp.write_text("\n".join(lines) + "\n", encoding="utf-8")

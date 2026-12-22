@@ -88,6 +88,7 @@ def main(argv: list[str]) -> int:
         (f"主程式 YT_Media_Tool{suffix}", (dist / f"YT_Media_Tool{suffix}").is_file()),
         ("_internal 資料夾", internal.is_dir()),
         ("圖示 assets/app.ico", (internal / "assets" / "app.ico").is_file()),
+        ("勾選圖示 assets/check.png", (internal / "assets" / "check.png").is_file()),
         ("第三方授權說明", (internal / "THIRD_PARTY_NOTICES.md").is_file()),
         ("yt-dlp-ejs JavaScript 元件", (internal / "yt_dlp_ejs").is_dir()),
         ("Qt 繁體中文翻譯", any(internal.rglob("qtbase_zh_TW.qm"))),

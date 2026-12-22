@@ -48,12 +48,14 @@ class HistoryDialog(QDialog):
         self.search = QLineEdit()
         self.search.setPlaceholderText("搜尋影片名稱、網址或檔名")
         self.search.setClearButtonEnabled(True)
+        self.search.setAccessibleName("搜尋下載歷史紀錄")
         self.search.textChanged.connect(self._apply_filter)
         hint = QLabel("雙擊已完成的項目可在檔案總管中顯示檔案；按右鍵可複製網址或重新下載。"
                       f"最多顯示最近 {HISTORY_LIMIT} 筆。")
         hint.setObjectName("hintLabel")
 
         self.table = QTableWidget(0, len(self.HEADERS), self)
+        self.table.setAccessibleName("下載歷史紀錄")
         self.table.setHorizontalHeaderLabels(list(self.HEADERS))
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)

@@ -17,6 +17,7 @@ from yt_media_tool.core.local_convert import (
     BITRATES, MEDIA_SUFFIXES, ConvertCancelledError, ConvertError, convert_to_mp3, is_media_file,
 )
 from yt_media_tool.gui.safe_text import plain
+from yt_media_tool.gui.settings_dialog import RELATIVE_FOLDER_MESSAGE
 from yt_media_tool.gui.theme import STATUS_COLORS
 from yt_media_tool.utils import system_open
 from yt_media_tool.utils.paths import FileNameReserver
@@ -54,6 +55,7 @@ class ConvertDialog(QDialog):
         hint.setWordWrap(True)
 
         self.table = QTableWidget(0, 2)
+        self.table.setAccessibleName("要轉檔的檔案")
         self.table.setHorizontalHeaderLabels(["檔案", "狀態"])
         self.table.verticalHeader().setVisible(False)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
@@ -87,6 +89,8 @@ class ConvertDialog(QDialog):
         folder_group.addButton(self.other_folder)
         self.folder_edit = QLineEdit()
         self.folder_edit.setPlaceholderText("選擇要存放 MP3 的資料夾")
+        self.folder_edit.setAccessibleName("存放 MP3 的資料夾")
+        self.bitrate.setAccessibleName("音質")
         self.folder_edit.textEdited.connect(lambda: self.other_folder.setChecked(True))
         browse = QPushButton("瀏覽…")
         browse.clicked.connect(self._browse_folder)
@@ -221,6 +225,10 @@ class ConvertDialog(QDialog):
             return
         if self.other_folder.isChecked() and not self.folder_edit.text().strip():
             QMessageBox.warning(self, "本機檔案轉 MP3", "請選擇要存放 MP3 的資料夾。")
+            return
+        folder = self.folder_edit.text().strip()
+        if self.other_folder.isChecked() and not Path(folder).is_absolute():
+            QMessageBox.warning(self, "本機檔案轉 MP3", RELATIVE_FOLDER_MESSAGE.format(folder=folder))
             return
         jobs = []
         for row, source in enumerate(self.files()):

@@ -22,6 +22,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from yt_media_tool.core.downloader import move_no_overwrite
+from yt_media_tool.core.playlist_files import entry_line
 from yt_media_tool.core.title_cleanup import clean_playlist_title, clean_title
 from yt_media_tool.utils.paths import sanitize_filename
 
@@ -124,7 +125,8 @@ def _update_playlists(folder: Path, renamed: dict[str, str]) -> None:
     """把資料夾內 .m3u8 中的舊檔名換成新檔名（只換完整的檔名行與 #EXTINF 標題）。"""
     if not renamed:
         return
-    titles = {Path(old).stem: Path(new).stem for old, new in renamed.items()}
+    # 舊版產生的清單檔中，「#」開頭的檔名沒有加「./」：兩種寫法都要認得
+    renamed = {line: new for old, new in renamed.items() for line in (old, entry_line(old))}
     for playlist in folder.glob("*.m3u8"):
         try:
             lines = playlist.read_text(encoding="utf-8").splitlines()
@@ -132,12 +134,15 @@ def _update_playlists(folder: Path, renamed: dict[str, str]) -> None:
             continue
         changed = False
         for i, line in enumerate(lines):
-            if line in renamed:
-                lines[i], changed = renamed[line], True
-            elif line.startswith("#EXTINF:") and "," in line:
-                head, title = line.split(",", 1)
-                if title in titles:
-                    lines[i], changed = f"{head},{titles[title]}", True
+            if line not in renamed:
+                continue
+            new = renamed[line]
+            # 顯示名稱在檔名的前一行：跟著同一首歌改（只比對名稱的話，同名的 MP3 與 MP4 會配錯）
+            if i and lines[i - 1].startswith("#EXTINF:") and "," in lines[i - 1]:
+                head, title = lines[i - 1].split(",", 1)
+                if title == Path(line).stem:
+                    lines[i - 1] = f"{head},{Path(new).stem}"
+            lines[i], changed = entry_line(new), True
         if changed:
             temp = folder / f".ytmt_m3u_{uuid.uuid4().hex[:8]}.tmp"
             try:

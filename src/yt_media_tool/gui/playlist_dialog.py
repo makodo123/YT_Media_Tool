@@ -67,6 +67,7 @@ class PlaylistPickerDialog(QDialog):
         self.search = QLineEdit()
         self.search.setPlaceholderText("搜尋影片名稱")
         self.search.setClearButtonEnabled(True)
+        self.search.setAccessibleName("搜尋影片名稱")
         self.search.textChanged.connect(self._apply_filter)
         select_all = QPushButton("全選")
         select_all.setToolTip("勾選目前顯示的所有影片（有搜尋時只勾選符合的影片）")
@@ -86,6 +87,7 @@ class PlaylistPickerDialog(QDialog):
 
         self._items: list[QTreeWidgetItem] = []  # 所有影片項目（依清單順序）
         self.tree = QTreeWidget()
+        self.tree.setAccessibleName("播放清單中的影片")
         self.tree.setColumnCount(4)
         self.tree.setHeaderLabels(["影片名稱", "預計檔名（點兩下可修改）", "長度", "已下載"])
         self.tree.headerItem().setToolTip(

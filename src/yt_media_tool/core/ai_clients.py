@@ -93,6 +93,8 @@ def _read_claude_json(path: Path) -> dict:
         return {}
     try:
         data = json.loads(text)
+    except RecursionError as exc:
+        raise ConfigError("設定檔的結構過於複雜，請手動修改。") from exc
     except ValueError as exc:
         raise ConfigError(f"設定檔不是正確的 JSON 格式（第 {getattr(exc, 'lineno', '?')} 行附近）") from exc
     if not isinstance(data, dict):
@@ -121,12 +123,16 @@ def add_to_claude_desktop(command: list[str], path: Path | None = None) -> Clien
     if path is None:
         raise ConfigError("沒有偵測到 Claude Desktop。")
     data = _read_claude_json(path)
-    servers = data.setdefault("mcpServers", {})
+    servers = data["mcpServers"] = data.get("mcpServers") or {}  # 也可能是 null
     if _entry_state(servers.get(SERVER_KEY), command) is ConfigState.CONFIGURED:
         return ClientConfig("Claude Desktop", path, ConfigState.CONFIGURED)
     existing = servers.get(SERVER_KEY) if isinstance(servers.get(SERVER_KEY), dict) else {}
     servers[SERVER_KEY] = {**existing, "command": command[0], "args": command[1:]}
-    _replace_file(path, json.dumps(data, ensure_ascii=False, indent=2) + "\n", newline="\n")
+    try:
+        text = json.dumps(data, ensure_ascii=False, indent=2) + "\n"
+    except RecursionError as exc:
+        raise ConfigError("設定檔的結構過於複雜，請手動修改。") from exc
+    _replace_file(path, text, newline="\n")
     return ClientConfig("Claude Desktop", path, ConfigState.CONFIGURED)
 
 
@@ -250,3 +256,5 @@ def _replace_file(path: Path, text: str, newline: str) -> None:
             temp.unlink(missing_ok=True)
     except OSError as exc:
         raise ConfigError(f"無法寫入設定檔：{exc.strerror or exc}") from exc
+    except UnicodeError as exc:
+        raise ConfigError("設定檔中有無法儲存的字元，請手動修改。") from exc

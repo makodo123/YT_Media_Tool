@@ -13,6 +13,7 @@
 
 from __future__ import annotations
 
+import errno
 import logging
 import os
 import re
@@ -482,6 +483,9 @@ class Downloader:
         token.raise_if_cancelled()
 
         output_dir = Path(task.output_dir)
+        stem_limit = paths.max_stem_length(output_dir)
+        if stem_limit < paths.MIN_STEM_LENGTH:  # 下載完才發現存不了就太晚了
+            raise OSError(errno.ENAMETOOLONG, "File name too long", str(output_dir))
         output_dir.mkdir(parents=True, exist_ok=True)
         self._check_writable(output_dir)
 
@@ -621,7 +625,9 @@ class Downloader:
 
             on_progress(ProgressUpdate(TaskStatus.PROCESSING, progress=99.0, stage="移動檔案中"))
             ext = "mp4" if task.media_format is MediaFormat.MP4 else "mp3"
-            stem = sanitize_filename(file_stem)
+            # 太長時截短標題；片段的時間後綴在最後面，要保留下來才能分辨不同片段
+            suffix = clip_file_suffix(*clip) if clip is not None and not task.file_name.strip() else ""
+            stem = sanitize_filename(file_stem.removesuffix(suffix), stem_limit - len(suffix)) + suffix
             while True:
                 reserved = self.reserver.reserve(output_dir, stem, ext)
                 if move_no_overwrite(produced, reserved):

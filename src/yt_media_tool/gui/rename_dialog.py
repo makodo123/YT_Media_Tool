@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
 
 from yt_media_tool.core import batch_rename
 from yt_media_tool.core.batch_rename import RenamePlan, RenameResult
+from yt_media_tool.gui.settings_dialog import RELATIVE_FOLDER_MESSAGE
 from yt_media_tool.gui.theme import STATUS_COLORS
 
 COL_OLD, COL_NEW, COL_FOLDER = range(3)
@@ -40,6 +41,7 @@ class RenameDialog(QDialog):
         hint.setWordWrap(True)
 
         self.folder_edit = QLineEdit(start_folder)
+        self.folder_edit.setAccessibleName("要整理的資料夾")
         browse = QPushButton("瀏覽…")
         browse.clicked.connect(self._browse)
         self.recursive = QCheckBox("包含子資料夾")
@@ -54,6 +56,7 @@ class RenameDialog(QDialog):
         top.addWidget(self.scan_button)
 
         self.table = QTableWidget(0, 3)
+        self.table.setAccessibleName("要改名的檔案")
         self.table.setHorizontalHeaderLabels(["目前名稱", "整理後名稱（點兩下可修改）", "所在資料夾"])
         self.table.verticalHeader().setVisible(False)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
@@ -104,7 +107,12 @@ class RenameDialog(QDialog):
             self.scan()
 
     def scan(self) -> int:
-        folder = Path(self.folder_edit.text().strip())
+        text = self.folder_edit.text().strip()
+        folder = Path(text)
+        if not text or not folder.is_absolute():  # 空白或相對路徑會變成掃描程式目前所在的資料夾
+            QMessageBox.warning(self, "整理舊檔案的歌名", RELATIVE_FOLDER_MESSAGE.format(folder=text) if text
+                                else "請先按「瀏覽…」選擇要整理的資料夾。")
+            return 0
         if not folder.is_dir():
             QMessageBox.warning(self, "整理舊檔案的歌名", f"資料夾不存在：\n{folder}")
             return 0

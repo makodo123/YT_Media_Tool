@@ -2025,3 +2025,62 @@ def test_closed_dialogs_are_released(window, qtbot, monkeypatch):
     for _ in range(5):
         window.open_history()
     qtbot.waitUntil(lambda: len(window.findChildren(QDialog)) == 0, timeout=2000)
+
+
+@pytest.mark.parametrize("key,keypad", [("Key_Return", False), ("Key_Enter", True)])
+def test_ctrl_enter_adds_to_queue_from_both_enter_keys(window, qtbot, key, keypad):
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    window.activateWindow()
+    qtbot.waitUntil(window.isActiveWindow, timeout=2000)
+    window.url_input.setFocus()
+    window.url_input.setPlainText("https://youtu.be/aaaaaaaaaaa")
+    modifiers = Qt.KeyboardModifier.ControlModifier
+    if keypad:
+        modifiers |= Qt.KeyboardModifier.KeypadModifier
+    QTest.keyClick(window.url_input, getattr(Qt.Key, key), modifiers)
+    qtbot.waitUntil(lambda: rows(window) == 1, timeout=2000)
+
+
+def test_rename_and_convert_reject_incomplete_folder(window, qtbot, dialogs, tmp_path, monkeypatch):
+    """空白或不完整的路徑會變成「程式目前所在的資料夾」：整理歌名會掃到不相干的檔案，轉檔會存到找不到的地方。"""
+    from yt_media_tool.gui.convert_dialog import ConvertDialog
+    from yt_media_tool.gui.rename_dialog import RenameDialog
+
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "五月天【倔強】Official MV.mp3").write_bytes(b"x")
+    rename = RenameDialog("", window)
+    qtbot.addWidget(rename)
+    assert rename.scan() == 0 and rename.table.rowCount() == 0
+    rename.folder_edit.setText(".")
+    assert rename.scan() == 0
+    convert = ConvertDialog(window.ctx.tools, "192", window)
+    qtbot.addWidget(convert)
+    convert.add_files([tmp_path / "五月天【倔強】Official MV.mp3"])
+    convert.other_folder.setChecked(True)
+    convert.folder_edit.setText("輸出")
+    convert.start_button.click()
+    assert not convert.is_running() and not (tmp_path / "輸出").exists()
+    assert dialogs.text().count("完整的資料夾路徑") == 2
+
+
+def test_input_fields_have_accessible_names(window, qtbot):
+    """螢幕報讀軟體需要知道每個欄位的名稱（欄位與按鈕放在同一列時，不會自動對應到左邊的標題）。"""
+    from PySide6.QtGui import QAccessible
+    from PySide6.QtWidgets import QAbstractItemView, QAbstractSpinBox, QComboBox, QLineEdit
+
+    from yt_media_tool.gui.convert_dialog import ConvertDialog
+    from yt_media_tool.gui.history_dialog import HistoryDialog
+    from yt_media_tool.gui.rename_dialog import RenameDialog
+
+    for dialog in (SettingsDialog(window.ctx.settings, window), HistoryDialog(window.ctx.db, window),
+                   RenameDialog("", window), ConvertDialog(window.ctx.tools, "192", window)):
+        qtbot.addWidget(dialog)
+        for field in dialog.findChildren(QLineEdit) + dialog.findChildren(QComboBox) \
+                + dialog.findChildren(QAbstractSpinBox) + dialog.findChildren(QAbstractItemView):
+            if isinstance(field.parentWidget(), (QComboBox, QAbstractSpinBox)) or field.objectName().startswith("qt_") \
+                    or type(field).__name__ in ("QHeaderView", "QComboBoxListView", "QListView"):
+                continue
+            name = QAccessible.queryAccessibleInterface(field).text(QAccessible.Text.Name)
+            assert name.strip(), f"{type(dialog).__name__}: {type(field).__name__} {field.accessibleName()!r}"

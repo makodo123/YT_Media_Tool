@@ -186,7 +186,7 @@ AI 助理帶入**這些頻道**的影片時會直接加入佇列開始下載，�
 注意事項：
 
 - 此功能會使用您 YouTube 帳號的登入狀態。yt-dlp 官方提醒帳號可能因此受到 YouTube 限制，建議使用次要帳號。
-- 本程式不會另外保存、記錄或傳送 cookies 內容；cookies.txt 的副本只放在這台電腦的程式資料夾（`%LOCALAPPDATA%\YT_Media_Tool\tmp`），不會放進下載資料夾（即使下載到隨身碟或雲端同步資料夾也一樣）；任務結束即刪除，程式異常結束時留下的副本會在下次啟動時清除。
+- 本程式不會另外儲存、記錄或傳送 cookies 內容；cookies.txt 的副本只放在這台電腦的程式資料夾（`%LOCALAPPDATA%\YT_Media_Tool\tmp`），不會放進下載資料夾（即使下載到隨身碟或雲端同步資料夾也一樣）；任務結束即刪除，程式異常結束時留下的副本會在下次啟動時清除。
 - 登入後只能取得該帳號原本就有權觀看的內容，不會繞過 DRM 或其他存取限制。
 - 也可以先試著關閉 VPN 或換一個網路。
 
@@ -477,7 +477,7 @@ YT_Media_Tool/
 ├── packaging/                      yt_media_tool.spec、version_info.txt（範本）、ffmpeg_manifest.json、
 │                                   installer.iss、installer_notice.txt、ChineseTraditional.isl
 ├── .github/workflows/              windows-ci.yml、release.yml、ffmpeg-verify.yml、ffmpeg-candidates.yml
-├── assets/                         app.ico、app.png
+├── assets/                         app.ico、app.png、check.png（勾選方塊的打勾圖示）
 └── docs/                           WINDOWS_INTEGRATION_TESTS.md、RELEASE_NOTES.md
 ```
 

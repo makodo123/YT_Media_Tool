@@ -273,3 +273,22 @@ def test_ensure_unchanged_accepts_only_the_verified_file(tmp_path):
     with pytest.raises(updates.UpdateError, match="已停止安裝"):
         updates.ensure_unchanged(path)
     assert not path.exists()  # 被變更的檔案已刪除
+
+
+def test_connection_lost_during_update_download_is_explained(tmp_path):
+    """下載到一半斷線時 http.client 拋出 IncompleteRead（不是 OSError）：要顯示中文說明。"""
+    import http.client
+
+    class Broken(_Response):
+        def read(self, size=-1):
+            raise http.client.IncompleteRead(b"", 100)
+
+    def opener(request, timeout):
+        if request.full_url.endswith(".sha256"):
+            return _Response(b"0" * 64 + b"  setup.exe\n")
+        return Broken(b"")
+
+    release = updates.LatestRelease("9.9.9", "YT_Media_Tool-9.9.9-win64-setup.exe", None)
+    with pytest.raises(updates.UpdateError, match="請確認網路連線後重試"):
+        updates.download_update(release, tmp_path, opener=opener)
+    assert list(tmp_path.iterdir()) == []

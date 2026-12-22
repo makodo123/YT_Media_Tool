@@ -663,3 +663,35 @@ def test_only_same_named_descendants_are_terminated():
     assert descendants(10, "ffmpeg.exe", processes) == [11, 12]
     assert descendants(10, "ffmpeg", processes) == [11, 12]
     assert descendants(30, "ffmpeg.exe", processes) == [] and descendants(99, "ffmpeg.exe", processes) == []
+
+
+def test_long_title_is_shortened_to_fit_folder(tmp_path, monkeypatch):
+    """播放清單資料夾與標題都很長時，在 Windows 會超過路徑上限：縮短檔名，不可整部下載完才失敗。"""
+    monkeypatch.setattr(downloader_mod.paths, "max_stem_length", lambda directory: 40)
+    long_title = {**INFO, "title": "歌" * 100, "duration": 600}
+    result = make_downloader(info=long_title).download(make_task(tmp_path), CancelToken(), lambda u: None)
+    assert result.output_path.stem == "歌" * 40 and result.title == "歌" * 100
+    clip = make_task(tmp_path, task_id=8)
+    clip.clip_start, clip.clip_end = 80.0, 275.0
+    result = make_downloader(info=long_title).download(clip, CancelToken(), lambda u: None)
+    assert result.output_path.stem.endswith("（片段 1.20-4.35）") and len(result.output_path.stem) == 40
+
+
+def test_folder_path_too_long_fails_before_downloading(tmp_path, monkeypatch):
+    from yt_media_tool.core.errors import explain_error
+
+    monkeypatch.setattr(downloader_mod.paths, "max_stem_length", lambda directory: 5)
+    started = []
+    with pytest.raises(OSError) as info:
+        make_downloader(on_download=started.append).download(make_task(tmp_path / "x"), CancelToken(), lambda u: None)
+    assert "檔案路徑過長" in explain_error(info.value) and not started and not (tmp_path / "x").exists()
+
+
+def test_long_playlist_folder_and_title_can_be_saved(tmp_path):
+    """在 Windows CI 上會真的碰到 260 字元上限（資料夾 195 字＋標題 100 字）。"""
+    base = tmp_path / "out"
+    folder = base / ("p" * max(1, 194 - len(str(base))))
+    long_title = {**INFO, "title": "s" * 100}
+    first, second = (make_downloader(info=long_title).download(make_task(folder, task_id=i), CancelToken(),
+                                                               lambda u: None).output_path for i in (1, 2))
+    assert first.is_file() and second.is_file() and first != second

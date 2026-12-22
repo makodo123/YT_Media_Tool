@@ -23,6 +23,7 @@ _RESERVED_NAMES = {
     *(f"LPT{i}" for i in (*range(1, 10), "¹", "²", "³")),
 }
 MAX_STEM_LENGTH = 150
+MIN_STEM_LENGTH = 20  # 資料夾路徑太長、剩下的檔名長度不到這個字數時，不開始下載
 
 
 def is_windows() -> bool:
@@ -159,6 +160,18 @@ def sanitize_filename(name: str, max_length: int = MAX_STEM_LENGTH) -> str:
     if cleaned.split(".")[0].rstrip(" ").upper() in _RESERVED_NAMES:
         cleaned = f"_{cleaned}"
     return cleaned
+
+
+def max_stem_length(directory: Path | str) -> int:
+    """在 directory 中可用的檔名長度上限（不含副檔名）。
+
+    Windows 的完整路徑上限是 259 個字元：播放清單子資料夾名稱與影片標題都很長時會超過，而搬移檔案是最後
+    一步，整部下載完才失敗。預留「 (9999)」編號與字幕副檔名（「.zh-Hant.srt」）的空間。
+    """
+    if not is_windows():
+        return MAX_STEM_LENGTH
+    available = 259 - len(os.path.abspath(directory)) - 1 - len(" (9999)") - len(".zh-Hant.srt")
+    return min(MAX_STEM_LENGTH, available)
 
 
 class FileNameReserver:

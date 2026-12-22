@@ -6,6 +6,7 @@ import pytest
 
 from yt_media_tool.core.playlist_files import PlaylistFileStore
 from yt_media_tool.core.task_models import DownloadTask, MediaFormat, TaskStatus
+from yt_media_tool.storage.database import Database
 
 URLS = [f"https://www.youtube.com/watch?v=song{i:07d}" for i in range(3)]
 
@@ -90,3 +91,25 @@ def test_known_files_for_new_batch(db, music):
     store.add_batch(str(music), "清單", "mp3", URLS[:2], known_files={URLS[0]: "晴天.mp3"})
     [m3u] = store.on_task_completed(done(music, 1, "稻香.mp3"))
     assert [line for line in read(m3u) if not line.startswith("#")] == ["晴天.mp3", "稻香.mp3"]
+
+
+def test_names_starting_with_hash_are_not_comments(tmp_path):
+    """「#」開頭的行是註解，播放器會略過那首歌：加上「./」。改名時也要認得舊版沒有加「./」的清單檔。"""
+    from yt_media_tool.core import batch_rename
+
+    store = PlaylistFileStore(Database(tmp_path / "db.sqlite3"))
+    urls = ["https://youtu.be/aaaaaaaaaaa", "https://youtu.be/bbbbbbbbbbb"]
+    store.add_batch(str(tmp_path), "歌單", "mp3", urls)
+    for url, name in zip(urls, ("#1 開場.mp3", "第二首.mp3"), strict=True):
+        (tmp_path / name).write_bytes(b"x")
+        store.on_task_completed(DownloadTask(url=url, media_format=MediaFormat.MP3, quality="192",
+                                             output_dir=str(tmp_path), status=TaskStatus.COMPLETED,
+                                             output_path=str(tmp_path / name)))
+    playlist = tmp_path / "歌單.m3u8"
+    lines = playlist.read_text(encoding="utf-8").splitlines()
+    assert [line for line in lines if not line.startswith("#")] == ["./#1 開場.mp3", "第二首.mp3"]
+    for old_line in ("./#1 開場.mp3", "#1 開場.mp3"):
+        playlist.write_text(f"#EXTM3U\n#EXTINF:-1,#1 開場\n{old_line}\n", encoding="utf-8")
+        batch_rename._update_playlists(tmp_path, {"#1 開場.mp3": "#1 樂團 - 開場.mp3"})
+        assert playlist.read_text(encoding="utf-8").splitlines()[1:] == ["#EXTINF:-1,#1 樂團 - 開場",
+                                                                        "./#1 樂團 - 開場.mp3"]

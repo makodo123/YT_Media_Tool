@@ -1,5 +1,7 @@
 """舊檔案批次整理歌名：預覽、改名、字幕與播放清單同步、不覆蓋、復原。"""
 
+from pathlib import Path
+
 import pytest
 
 from yt_media_tool.core import batch_rename
@@ -117,3 +119,16 @@ def test_mix_folder_is_renamed_after_files_and_undone(tmp_path):
 
 def test_media_files_counts_only_mp3_mp4(music):
     assert len(batch_rename.media_files(music)) == 3  # 略過 .txt 與 .ytmt_tmp
+
+
+def test_undo_restores_playlist_titles_of_same_named_mp3_and_mp4(tmp_path):
+    names = ["五月天 - 倔強 (Official Video).mp3", "五月天【倔強】Official MV.mp4"]
+    for name in names:
+        (tmp_path / name).write_bytes(b"x")
+    playlist = tmp_path / "歌單.m3u8"
+    original = "#EXTM3U\n" + "".join(f"#EXTINF:-1,{Path(n).stem}\n{n}\n" for n in names)
+    playlist.write_text(original, encoding="utf-8")
+    results, errors = batch_rename.apply(batch_rename.scan(tmp_path))
+    assert not errors and {r.new.name for r in results} == {"五月天 - 倔強.mp3", "五月天 - 倔強.mp4"}
+    assert batch_rename.undo(results) == []
+    assert playlist.read_text(encoding="utf-8") == original

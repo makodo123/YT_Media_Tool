@@ -167,3 +167,19 @@ def test_codex_broken_file_is_not_touched(home):
 
 def test_claude_code_command_quotes_paths_with_spaces():
     assert ai_clients.claude_code_command(CMD) == f'claude mcp add --scope user yt-media-tool -- "{EXE}" --mcp'
+
+
+@pytest.mark.parametrize("text,ok", [('{"mcpServers": null, "a": 1}', True), ('{"a": "\\ud83d"}', False),
+                                     ('{"a": ' + "[" * 5000 + "]" * 5000 + "}", False)])
+def test_unusual_claude_config_is_handled(tmp_path, text, ok):
+    """mcpServers 為 null、含無法儲存的字元或結構過深：正常加入或說明原因，不可沒有反應；原檔不可損壞。"""
+    path = tmp_path / "claude_desktop_config.json"
+    path.write_text(text, encoding="utf-8")
+    if ok:
+        ai_clients.add_to_claude_desktop(["app.exe", "--mcp"], path)
+        data = json.loads(path.read_text(encoding="utf-8"))
+        assert data["a"] == 1 and data["mcpServers"]["yt-media-tool"]["command"] == "app.exe"
+    else:
+        with pytest.raises(ai_clients.ConfigError):
+            ai_clients.add_to_claude_desktop(["app.exe", "--mcp"], path)
+        assert path.read_text(encoding="utf-8") == text

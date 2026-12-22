@@ -7,6 +7,8 @@ import sys
 from PySide6.QtGui import QColor, QFont, QPalette
 from PySide6.QtWidgets import QApplication
 
+from yt_media_tool.utils import paths
+
 ACCENT = "#3d8bfd"  # 外框、勾選等
 ACCENT_FILL = "#2a6fdb"  # 上面有白字的底色（按鈕、進度條）：比 ACCENT 深，文字對比才足夠（WCAG AA 4.5:1）
 STATUS_COLORS = {
@@ -64,6 +66,15 @@ QTreeView::indicator:indeterminate {{ background: #2d4a73; border-color: {ACCENT
 """
 
 
+def _check_mark_rules() -> str:
+    """勾選方塊加上打勾圖示（只靠顏色分辨不夠清楚）；找不到圖檔時維持純色方塊。"""
+    image = paths.bundle_dir() / "assets" / "check.png"
+    if not image.is_file():
+        return ""
+    selectors = ", ".join(f"{view}::indicator:checked" for view in ("QCheckBox", "QTreeView", "QTableView"))
+    return f'{selectors} {{ image: url("{image.as_posix()}"); }}\n'
+
+
 def apply_dark_theme(app: QApplication) -> None:
     app.setStyle("Fusion")
     palette = QPalette()
@@ -87,4 +98,4 @@ def apply_dark_theme(app: QApplication) -> None:
     app.setPalette(palette)
     if sys.platform.startswith("win"):
         app.setFont(QFont("Microsoft JhengHei UI", 10))
-    app.setStyleSheet(STYLESHEET)
+    app.setStyleSheet(STYLESHEET + _check_mark_rules())

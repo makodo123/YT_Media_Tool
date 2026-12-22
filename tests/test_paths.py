@@ -104,3 +104,16 @@ def test_app_mutex_is_noop_off_windows(monkeypatch):
 
     monkeypatch.setattr(win_job.sys, "platform", "linux")
     assert win_job.create_app_mutex() is False
+
+
+def test_max_stem_length_leaves_room_within_windows_path_limit(monkeypatch):
+    from yt_media_tool.utils import paths
+
+    monkeypatch.setattr(paths, "is_windows", lambda: True)
+    monkeypatch.setattr(paths.os.path, "abspath", lambda p: str(p))
+    long_folder = "C:\\Users\\mei\\Downloads\\YT_Media_Tool\\" + "清" * 150
+    limit = paths.max_stem_length(long_folder)
+    assert 0 < limit < paths.MAX_STEM_LENGTH
+    assert len(f"{long_folder}\\{'歌' * limit} (9999).zh-Hant.srt") <= 259
+    assert paths.max_stem_length("C:\\Music") == paths.MAX_STEM_LENGTH
+    assert paths.max_stem_length("C:\\" + "x" * 250) < paths.MIN_STEM_LENGTH

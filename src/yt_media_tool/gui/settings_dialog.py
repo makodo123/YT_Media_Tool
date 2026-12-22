@@ -30,7 +30,7 @@ from yt_media_tool.storage.settings import (
 )
 
 RELATIVE_FOLDER_MESSAGE = ("請輸入完整的資料夾路徑（例如 D:\\影片），或按「瀏覽…」選擇。\n\n"
-                           "目前輸入的是「{folder}」，不是完整路徑，檔案會存到找不到的地方。")
+                           "目前輸入的是「{folder}」，不是完整路徑，無法確定是哪個資料夾。")
 CONCURRENT_WARNING = "3 部以上較容易被 YouTube 要求驗證，遇到時請調回 1–2。"
 MAX_AUTO_DOWNLOADS = 10  # 與 MainWindow 相同：AI 助理每批最多自動加入佇列的影片數
 
@@ -300,6 +300,14 @@ class SettingsDialog(QDialog):
         scroll.setFrameShape(QFrame.Shape.NoFrame)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         scroll.setWidget(content)
+        # 欄位與「瀏覽…」等按鈕放在同一列時，左邊的標題不會自動對應到欄位：另外提供給螢幕報讀軟體
+        for field, name in (
+            (self.download_dir, "下載資料夾"), (self.max_concurrent, "同時下載數量"),
+            (self.ffmpeg_dir, "FFmpeg 資料夾"),
+            (self.cookies_file, "cookies.txt 檔案位置"), (self.claude_code_command, "Claude Code 的加入指令"),
+            (self.mcp_command, "其他 AI 助理的啟動指令"), (self.auto_channels, "自動下載頻道"),
+        ):
+            field.setAccessibleName(name)
         # 捲動設定內容時，滑鼠經過下拉選單或數字欄會改到設定值：沒有點選（取得焦點）的欄位不接受滾輪
         for field in content.findChildren(QComboBox) + content.findChildren(QAbstractSpinBox):
             field.setFocusPolicy(Qt.FocusPolicy.StrongFocus)

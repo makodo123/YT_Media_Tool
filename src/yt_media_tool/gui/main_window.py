@@ -12,6 +12,7 @@ from pathlib import Path
 from PySide6.QtCore import QByteArray, QObject, Qt, QThreadPool, QTimer, QUrl, Signal
 from PySide6.QtGui import (
     QAction, QCloseEvent, QDesktopServices, QDragEnterEvent, QDropEvent, QGuiApplication, QKeySequence,
+    QShortcut,
 )
 from PySide6.QtWidgets import (
     QApplication, QButtonGroup, QCheckBox, QComboBox, QFileDialog, QGroupBox, QHBoxLayout, QLabel, QLineEdit,
@@ -294,6 +295,9 @@ class MainWindow(QMainWindow):
         self.add_button.setObjectName("primaryButton")
         self.add_button.setShortcut(QKeySequence("Ctrl+Return"))
         self.add_button.clicked.connect(self.add_from_input)
+        self.add_button.setToolTip("快捷鍵：Ctrl+Enter")
+        keypad = QShortcut(QKeySequence("Ctrl+Enter"), self)  # 數字鍵盤的 Enter 是另一個按鍵
+        keypad.activated.connect(self.add_button.animateClick)
         fmt_layout.addWidget(self.mp4_radio)
         fmt_layout.addWidget(self.mp3_radio)
         self.quality_combo.setAccessibleName("品質")

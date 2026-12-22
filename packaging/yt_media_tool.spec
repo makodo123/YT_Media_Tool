@@ -43,6 +43,7 @@ VERSION_FILE.write_text(
 datas = [
     (str(ROOT / "assets" / "app.ico"), "assets"),
     (str(ROOT / "assets" / "app.png"), "assets"),
+    (str(ROOT / "assets" / "check.png"), "assets"),
     (str(ROOT / "THIRD_PARTY_NOTICES.md"), "."),
 ]
 # yt-dlp 處理 YouTube 所需的 JavaScript 元件

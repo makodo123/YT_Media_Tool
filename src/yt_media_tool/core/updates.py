@@ -22,6 +22,7 @@ import urllib.error
 import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
+from http.client import HTTPException
 from pathlib import Path
 from typing import Any
 
@@ -113,12 +114,12 @@ def fetch_latest_release(timeout: float = 10.0, opener: Opener = urllib.request.
     """
     try:
         return _fetch_from_api(timeout, opener)
-    except (OSError, ValueError) as exc:  # HTTPError / URLError 皆為 OSError；ValueError：回應不是 JSON
+    except (OSError, ValueError, HTTPException) as exc:  # HTTPError / URLError 皆為 OSError；ValueError：回應不是 JSON
         api_error = exc
         log.info("GitHub API 無法使用（%s），改從 Releases 網頁判斷最新版", exc)
     try:
         return _fetch_from_page(timeout, opener)
-    except OSError as exc:
+    except (OSError, HTTPException) as exc:
         log.warning("Releases 網頁也無法讀取：%s", exc)
         message = RATE_LIMIT_MESSAGE if _rate_limited(api_error) else OFFLINE_MESSAGE
         raise UpdateCheckError(message) from exc
@@ -205,7 +206,7 @@ def download_update(release: LatestRelease, dest_dir: Path | None = None,
     try:
         with opener(_request(release.sha256_url), timeout=timeout) as response:
             published = response.read(4096).decode("utf-8", "replace").split()
-    except OSError as exc:
+    except (OSError, HTTPException) as exc:
         raise UpdateError(f"無法下載更新的檢查碼，請稍後再試（{exc}）") from exc
     expected = published[0].lower() if published and _SHA256.match(published[0]) else ""
     if not expected:
@@ -244,7 +245,7 @@ def download_update(release: LatestRelease, dest_dir: Path | None = None,
             raise UpdateError("下載的安裝程式檢查碼不符（檔案可能不完整），請重試。")
         os.replace(part, target)
         _remember_verified(target, expected)
-    except OSError as exc:
+    except (OSError, HTTPException) as exc:  # HTTPException：下載到一半斷線（IncompleteRead）
         raise UpdateError(f"下載更新失敗，請確認網路連線後重試（{exc}）") from exc
     finally:
         part.unlink(missing_ok=True)

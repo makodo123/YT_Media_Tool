@@ -8,7 +8,7 @@
 ; 設計：
 ; - 預設「只為目前使用者」安裝（不需系統管理員權限）；可在對話框或以 /ALLUSERS 改為所有使用者（Program Files）。
 ; - 升級時先刪除舊版 _internal，避免殘留已移除的檔案。
-; - 解除安裝時詢問是否刪除 %LOCALAPPDATA%\YT_Media_Tool（設定、佇列、歷史、日誌）；
+; - 解除安裝時詢問是否刪除 %LOCALAPPDATA%\YT_Media_Tool（設定、佇列、歷史、記錄檔）；
 ;   靜默解除安裝時預設保留。已下載的影片一律不刪除（程式從不記錄、也不碰觸下載資料夾以外的檔案）。
 ; - 程式內「自動更新」以 /SILENT /WAITPID=<舊程式 PID> /RESTARTAPP=1 執行本安裝程式：
 ;   先等舊程式完全結束（最多 60 秒）再安裝，完成後重新開啟程式。
@@ -142,7 +142,7 @@ begin
     if DirExists(DataDir) then
     begin
       if SuppressibleMsgBox(
-           '是否一併刪除程式設定、下載佇列、歷史紀錄與日誌？' + #13#10 +
+           '是否一併刪除程式設定、下載佇列、歷史紀錄與記錄檔？' + #13#10 +
            '（' + DataDir + '）' + #13#10#13#10 +
            '已下載的影片與音樂不會被刪除。',
            mbConfirmation, MB_YESNO or MB_DEFBUTTON2, IDNO) = IDYES then
