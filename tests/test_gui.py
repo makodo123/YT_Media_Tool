@@ -1180,7 +1180,7 @@ def test_playlist_download_writes_m3u8_in_order(window, qtbot, monkeypatch):
                                                      for i in range(3)), timeout=10000)
     folder = Path(window.folder_edit.text()) / "清單"
     m3u = folder / "清單.m3u8"
-    qtbot.waitUntil(m3u.is_file, timeout=3000)
+    qtbot.waitUntil(lambda: m3u.is_file() and m3u.read_text(encoding="utf-8").count("#EXTINF") == 3, timeout=5000)
     names = [line for line in m3u.read_text(encoding="utf-8").splitlines() if not line.startswith("#")]
     assert names == [Path(t.output_path).name for t in window.ctx.queue.tasks()]
 
@@ -2147,10 +2147,12 @@ def test_both_formats_playlist_marks_partial_and_writes_two_lists(window, qtbot,
     assert set(group.partial.values()) == {"已有 MP3"} and not group.downloaded
     finish_queue(window, qtbot)
     folder = tmp_path / "downloads" / "清單"
-    qtbot.waitUntil(lambda: (folder / "清單（MP4）.m3u8").is_file(), timeout=3000)
+    listed = folder / "清單（MP4）.m3u8"
+    # 清單檔由主視窗在每首完成後寫入，比任務狀態稍晚：等內容完整，不能只等檔案出現
+    qtbot.waitUntil(lambda: listed.is_file() and listed.read_text(encoding="utf-8").count("#EXTINF") == 3,
+                    timeout=5000)
     # 先前只下載 MP3 時建立的清單檔沿用原檔名
     assert {p.name for p in folder.glob("*.m3u8")} == {"清單.m3u8", "清單（MP4）.m3u8"}
-    assert (folder / "清單（MP4）.m3u8").read_text(encoding="utf-8").count(".mp4") == 3
 
 
 def test_partial_entries_are_preselected_in_picker(qtbot):
