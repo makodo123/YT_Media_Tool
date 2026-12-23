@@ -11,6 +11,8 @@ from yt_media_tool.core.converter import JsRuntimeInfo, ToolInfo
 from yt_media_tool.core.downloader import Downloader
 from yt_media_tool.core.playlist_files import SETTING_KEY as PLAYLIST_BATCHES_KEY
 from yt_media_tool.core.queue_manager import QueueManager
+from yt_media_tool.core.saved_playlists import SavedPlaylistStore
+from yt_media_tool.core.task_models import TaskStatus
 from yt_media_tool.storage.database import Database
 from yt_media_tool.storage.settings import AppSettings, SettingsStore
 from yt_media_tool.utils import paths
@@ -92,6 +94,14 @@ class AppContext:
         removed = self.db.forget_completed_files(_file_is_gone)
         if removed:
             log.info("已移除 %d 筆檔案已不存在的已完成任務", removed)
+        return removed
+
+    def forget_deleted_playlists(self) -> int:
+        """開啟時移除存放資料夾已被刪除的播放清單（不再檢查新歌）；回傳移除的數量。需在 queue.restore() 之前呼叫。"""
+        unfinished = [t.output_dir for t in self.db.load_tasks() if t.status is not TaskStatus.COMPLETED]
+        removed = SavedPlaylistStore(self.db).forget_deleted_folders(_file_is_gone, unfinished)
+        if removed:
+            log.info("已移除 %d 個資料夾已不存在的播放清單", removed)
         return removed
 
     def close(self, timeout: float = 15.0) -> bool:

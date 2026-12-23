@@ -333,6 +333,34 @@ class QueueManager:
         self._emit([(QUEUE_STATE, None)])
         return True
 
+    def move_to(self, task_ids: Iterable[int], front: bool) -> int:
+        """把等待中的任務移到所有等待中任務的最前面或最後面（維持彼此的順序）；回傳移動的筆數。
+
+        已完成、進行中的任務位置不變：只重新分配等待中任務原本佔用的位置。
+        """
+        chosen = set(task_ids)
+        with self._lock:
+            ordered = sorted(self._tasks.values(), key=lambda t: (t.sort_order, t.id or 0))
+            waiting = [t for t in ordered if t.status is TaskStatus.WAITING]
+            moving = [t for t in waiting if t.id in chosen]
+            if not moving:
+                return 0
+            others = [t for t in waiting if t.id not in chosen]
+            arranged = iter(moving + others if front else others + moving)
+            changed: dict[int, int] = {}
+            previous = None
+            for slot, current in enumerate([t.sort_order for t in ordered]):
+                task = next(arranged) if ordered[slot].status is TaskStatus.WAITING else ordered[slot]
+                # 順序值可能重複（同值時依編號排序）：確保嚴格遞增，否則移動後的位置會不如預期
+                order = current if previous is None else max(current, previous + 1)
+                previous = order
+                if task.sort_order != order:
+                    task.sort_order = order
+                    changed[task.id] = order  # type: ignore[index]
+            self._db.set_sort_orders(changed)
+        self._emit([(QUEUE_STATE, None)])
+        return len(moving)
+
     # ---- 排程與執行 ----
     def _next_waiting(self) -> DownloadTask | None:
         waiting = [t for t in self._tasks.values() if t.status is TaskStatus.WAITING and t.id not in self._threads]

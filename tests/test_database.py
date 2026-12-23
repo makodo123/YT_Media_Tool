@@ -331,3 +331,13 @@ def test_settings_with_wrong_types_fall_back_to_defaults(tmp_path, key, value):
     db.set_setting(f"settings.{key}", value)
     assert getattr(SettingsStore(db).load(), key) == getattr(AppSettings(), key)
     db.close()
+
+
+def test_both_formats_can_be_default(db):
+    from yt_media_tool.core.task_models import MediaFormat
+    from yt_media_tool.storage.settings import BOTH_FORMATS, AppSettings, SettingsStore
+
+    store = SettingsStore(db)
+    store.save(AppSettings(default_format=BOTH_FORMATS))
+    assert store.load().default_formats() == [MediaFormat.MP4, MediaFormat.MP3]
+    assert AppSettings(default_format="mp3").default_formats() == [MediaFormat.MP3]

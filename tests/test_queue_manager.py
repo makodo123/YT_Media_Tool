@@ -299,3 +299,31 @@ def test_cancel_all_does_not_start_waiting_tasks(queue_factory, spec_factory, fa
     assert queue.cancel_all() == 3
     assert wait_until(lambda: all(s is TaskStatus.CANCELLED for s in statuses(queue)))
     assert fake_downloader.started == [BLOCK_1]
+
+
+def test_move_to_front_and_back_keeps_other_tasks_in_place(queue_factory, spec_factory, db):
+    """優先下載：只在等待中的任務之間移動；已結束的任務位置不變，重新開啟程式後順序相同。"""
+    q = queue_factory(paused=True)
+    tasks = q.add_tasks([spec_factory(f"https://youtu.be/{c * 11}") for c in "abcdef"])
+    ids = {c: t.id for c, t in zip("abcdef", tasks, strict=True)}
+    names = {v: k for k, v in ids.items()}
+    order = lambda: "".join(names[t.id] for t in q.tasks())  # noqa: E731
+    q.cancel(ids["b"])
+    assert q.move_to([ids["f"], ids["d"]], True) == 2
+    assert order() == "dbface"  # b（已取消）留在第 2 個位置；d、f 維持彼此的順序
+    assert q.move_to([ids["d"], ids["b"]], False) == 1  # 已取消的不能移動
+    assert order() == "fbaced"
+    assert "".join(names[t.id] for t in db.load_tasks()) == "fbaced"
+    assert q.move_to([ids["b"], 9999], True) == 0
+    assert q._next_waiting().id == ids["f"]
+
+
+def test_move_to_front_with_repeated_sort_order(queue_factory, spec_factory, db):
+    q = queue_factory(paused=True)
+    tasks = q.add_tasks([spec_factory(f"https://youtu.be/{c * 11}") for c in "abc"])
+    for task in q._tasks.values():
+        task.sort_order = 1
+    assert q.move_to([tasks[2].id], True) == 1
+    assert [t.id for t in q.tasks()] == [tasks[2].id, tasks[0].id, tasks[1].id]
+    added = q.add_tasks([spec_factory("https://youtu.be/ddddddddddd")])[0]
+    assert q.tasks()[-1].id == added.id  # 之後加入的仍排在最後

@@ -26,7 +26,8 @@ from yt_media_tool.gui.safe_text import plain
 from yt_media_tool.mcp_server import launch_command
 
 from yt_media_tool.storage.settings import (
-    MAX_AUTO_CHANNELS, MAX_CONCURRENT, MAX_RATE_LIMIT_MBPS, MIN_CONCURRENT, WARN_CONCURRENT, AppSettings,
+    BOTH_FORMATS, MAX_AUTO_CHANNELS, MAX_CONCURRENT, MAX_RATE_LIMIT_MBPS, MIN_CONCURRENT, WARN_CONCURRENT,
+    AppSettings,
 )
 
 RELATIVE_FOLDER_MESSAGE = ("請輸入完整的資料夾路徑（例如 D:\\影片），或按「瀏覽…」選擇。\n\n"
@@ -105,6 +106,7 @@ class SettingsDialog(QDialog):
         self.default_format = QComboBox()
         self.default_format.addItem("MP4 影片", MediaFormat.MP4.value)
         self.default_format.addItem("MP3 音訊", MediaFormat.MP3.value)
+        self.default_format.addItem("MP4＋MP3（兩種都下載）", BOTH_FORMATS)
         self.default_format.setCurrentIndex(self.default_format.findData(settings.default_format))
         self.mp4_quality = QComboBox()
         for key, label in MP4_QUALITIES.items():

@@ -11,6 +11,7 @@ from yt_media_tool.core.task_models import MP3_QUALITIES, MP4_QUALITIES, MediaFo
 from yt_media_tool.storage.database import Database
 from yt_media_tool.utils import paths
 
+BOTH_FORMATS = "mp4+mp3"  # 預設格式：同一部影片兩種格式都下載
 MIN_CONCURRENT = 1
 MAX_CONCURRENT = 5
 WARN_CONCURRENT = 3  # 達到這個數量時在設定畫面提醒：較容易被 YouTube 要求驗證
@@ -52,7 +53,7 @@ class AppSettings:
             s.max_concurrent = min(MAX_CONCURRENT, max(MIN_CONCURRENT, int(s.max_concurrent)))
         except (TypeError, ValueError):
             s.max_concurrent = defaults.max_concurrent
-        if s.default_format not in (MediaFormat.MP4.value, MediaFormat.MP3.value):
+        if s.default_format not in (MediaFormat.MP4.value, MediaFormat.MP3.value, BOTH_FORMATS):
             s.default_format = defaults.default_format
         if not isinstance(s.default_mp3_quality, str) or s.default_mp3_quality not in MP3_QUALITIES:
             s.default_mp3_quality = defaults.default_mp3_quality
@@ -92,6 +93,11 @@ class AppSettings:
 
     def cookie_config(self) -> CookieConfig:
         return CookieConfig(self.cookies_source, self.cookies_file)
+
+    def default_formats(self) -> list[MediaFormat]:
+        if self.default_format == BOTH_FORMATS:
+            return [MediaFormat.MP4, MediaFormat.MP3]
+        return [MediaFormat(self.default_format)]
 
     def default_quality_for(self, media_format: MediaFormat) -> str:
         return self.default_mp4_quality if media_format is MediaFormat.MP4 else self.default_mp3_quality

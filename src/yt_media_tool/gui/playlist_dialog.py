@@ -29,7 +29,9 @@ COL_TITLE, COL_NAME, COL_DURATION, COL_STATUS = range(4)
 class PlaylistGroup:
     """對話框中的一個播放清單。preselect_video_id 有值時只預先勾選該影片（從清單中某支影片的網址加入時）。
 
-    names：網址 → 預計檔名（不含副檔名）；downloaded：網址 → 已下載的檔案位置。
+    names：網址 → 預計檔名（不含副檔名）；downloaded：網址 → 已下載的檔案位置（所選格式都有）。
+    同時選 MP4 與 MP3 時，partial：網址 → 只有其中一種格式的說明；files：格式 → 網址 → 檔案位置。
+    order：只列出部分影片（例如新歌）時，整個播放清單的網址順序，用於編號與清單檔（.m3u8）。
     """
 
     title: str
@@ -38,6 +40,13 @@ class PlaylistGroup:
     truncated: bool = False
     names: dict[str, str] = field(default_factory=dict)
     downloaded: dict[str, str] = field(default_factory=dict)
+    partial: dict[str, str] = field(default_factory=dict)
+    files: dict[str, dict[str, str]] = field(default_factory=dict)
+    order: list[str] = field(default_factory=list)
+    playlist_id: str = ""
+
+    def all_urls(self) -> list[str]:
+        return self.order or [e.url for e in self.entries]
 
 
 def _duration_text(seconds: float | None) -> str:
@@ -46,16 +55,20 @@ def _duration_text(seconds: float | None) -> str:
 
 class PlaylistPickerDialog(QDialog):
     def __init__(self, groups: list[PlaylistGroup], limit: int, parent: QWidget | None = None,
-                 destination: str = "") -> None:
+                 destination: str = "", new_only: bool = False) -> None:
         super().__init__(parent)
-        self.setWindowTitle("選擇要下載的影片")
+        self.setWindowTitle("選擇要下載的新歌" if new_only else "選擇要下載的影片")
         self.resize(940, 580)
 
-        lines = ["勾選要下載的影片後按「加入」；「預計檔名」可點兩下修改。從播放清單中某支影片的網址加入時，"
+        lines = ["以下是上次之後才加進播放清單的歌。勾選要下載的後按「加入」；沒有勾選的，下次檢查時不會再列出。"
+                 if new_only else
+                 "勾選要下載的影片後按「加入」；「預計檔名」可點兩下修改。從播放清單中某支影片的網址加入時，"
                  "預設只勾選該影片；要下載整個清單請按「全選」。"]
         downloaded = sum(len(g.downloaded) for g in groups)
         if downloaded:
             lines.append(f"其中 {downloaded} 部之前已經下載過（檔案還在），預設不勾選，只下載還沒有的歌。")
+        if any(g.partial for g in groups):
+            lines.append("標示「已有 MP3」或「已有 MP4」的影片，只會下載還缺的格式。")
         if destination:
             lines.append(destination)
         if any(g.truncated for g in groups):
@@ -129,16 +142,18 @@ class PlaylistPickerDialog(QDialog):
 
     def _add_group(self, group: PlaylistGroup) -> None:
         parent = QTreeWidgetItem(self.tree, [f"{group.title or '播放清單'}（{len(group.entries)} 部）", "", "", ""])
+        numbers = {url: i for i, url in enumerate(group.all_urls(), 1)}
         parent.setFlags(parent.flags() | Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsAutoTristate)
-        for index, entry in enumerate(group.entries, 1):
+        for entry in group.entries:
             downloaded = group.downloaded.get(entry.url, "")
             if group.preselect_video_id is not None:
                 checked = entry.video_id == group.preselect_video_id
             else:
                 checked = not downloaded  # 播放清單同步：已下載過的預設不勾選
             name = group.names.get(entry.url, "")
-            item = QTreeWidgetItem(parent, [f"{index}. {entry.title or entry.url}", name,
-                                            _duration_text(entry.duration), "✓ 已下載" if downloaded else ""])
+            item = QTreeWidgetItem(parent, [f"{numbers.get(entry.url, 0)}. {entry.title or entry.url}", name,
+                                            _duration_text(entry.duration),
+                                            "✓ 已下載" if downloaded else group.partial.get(entry.url, "")])
             item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsEditable)
             item.setCheckState(COL_TITLE, Qt.CheckState.Checked if checked else Qt.CheckState.Unchecked)
             item.setData(COL_TITLE, UrlRole, entry.url)

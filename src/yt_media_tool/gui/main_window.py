@@ -27,6 +27,7 @@ from yt_media_tool.core.download_index import DownloadedIndex
 from yt_media_tool.core.downloader import PlaylistEntry, PlaylistInfo
 from yt_media_tool.core.local_convert import is_media_file
 from yt_media_tool.core.playlist_files import PlaylistFileStore, same_folder
+from yt_media_tool.core.saved_playlists import SavedPlaylist, SavedPlaylistStore, available_ids, is_mix
 from yt_media_tool.core.title_cleanup import clean_playlist_title, clean_title
 from yt_media_tool.core.errors import explain_error
 from yt_media_tool.core.queue_manager import (
@@ -43,16 +44,19 @@ from yt_media_tool.gui.rename_dialog import RenameDialog
 from yt_media_tool.gui.playlist_dialog import PlaylistGroup, PlaylistPickerDialog
 from yt_media_tool.gui.qt_bridge import QueueEventBridge
 from yt_media_tool.gui.safe_text import plain
+from yt_media_tool.gui.saved_playlists_dialog import SavedPlaylistsDialog
 from yt_media_tool.gui.queue_table import ACTION_CANCEL, ACTION_OPEN, ACTION_RETRY, QueueTableView
 from yt_media_tool.gui import update_dialog
 from yt_media_tool.gui.settings_dialog import MAX_AUTO_DOWNLOADS, RELATIVE_FOLDER_MESSAGE, SettingsDialog
 from yt_media_tool.gui.update_dialog import UpdateDialog, UpdateView
 from yt_media_tool.gui.workers import BackgroundJob
-from yt_media_tool.storage.settings import AppSettings
+from yt_media_tool.storage.settings import BOTH_FORMATS, AppSettings
 from yt_media_tool.utils.paths import replace_path_prefix, sanitize_filename
 from yt_media_tool.utils import paths, system_open
 
 log = logging.getLogger(__name__)
+
+Targets = list[tuple[MediaFormat, str]]  # 要下載的格式與品質；選「MP4＋MP3」時有兩項
 
 MAX_PLAYLIST_ITEMS = 500
 MAX_INVALID_SHOWN = 8  # 「無法加入」訊息中最多列出幾個網址，避免視窗過長
@@ -96,6 +100,8 @@ class MainWindow(QMainWindow):
         self._update_job: BackgroundJob | None = None
         self._convert_dialog: ConvertDialog | None = None
         self._playlist_files = PlaylistFileStore(ctx.db)
+        self._saved_playlists = SavedPlaylistStore(ctx.db)
+        self._playlist_checkers: set[SavedPlaylistsDialog] = set()  # 關閉後仍有清單正在讀取的視窗：讀完才釋放
         self._update_manual = False
         self._available_update: updates.LatestRelease | None = None
         self._update_thread: threading.Thread | None = None
@@ -169,6 +175,9 @@ class MainWindow(QMainWindow):
         convert_action = QAction("本機檔案轉 MP3…", self)
         convert_action.triggered.connect(lambda: self.open_converter())
         tools_menu.addAction(convert_action)
+        new_songs_action = QAction("檢查播放清單的新歌…", self)
+        new_songs_action.triggered.connect(self.open_saved_playlists)
+        tools_menu.addAction(new_songs_action)
         history_action = QAction("下載歷史紀錄…", self)
         history_action.triggered.connect(self.open_history)
         tools_menu.addAction(history_action)
@@ -229,7 +238,8 @@ class MainWindow(QMainWindow):
         self.url_input.setPlaceholderText(
             "貼上或從瀏覽器拖曳 YouTube 影片、Shorts 或播放清單網址；可一次貼上多行，重複網址會自動去除。\n"
             "含有播放清單的網址會列出清單中的影片，讓您勾選要下載哪些。")
-        self.url_input.setFixedHeight(90)
+        self.url_input.setMinimumHeight(56)  # 視窗很矮（高縮放比例的筆電）時可以縮小
+        self.url_input.setMaximumHeight(90)
         self.url_input.setTabChangesFocus(True)  # Tab 移到下一個欄位，不在網址中插入定位字元
         self.url_input.setAccessibleName("YouTube 網址（可多行）")
         # 拖曳交給主視窗處理：一律另起一行附加，避免插入到既有網址中間
@@ -273,15 +283,25 @@ class MainWindow(QMainWindow):
 
         # ---- 格式與儲存位置 ----
         fmt_group = QGroupBox("下載格式與儲存位置")
-        fmt_layout = QHBoxLayout(fmt_group)
+        # 分成兩列：格式與品質、儲存位置。放在同一列時，視窗在高縮放比例的筆電上會超出螢幕
+        fmt_rows = QVBoxLayout(fmt_group)
+        fmt_layout, folder_layout = QHBoxLayout(), QHBoxLayout()
+        fmt_rows.addLayout(fmt_layout)
+        fmt_rows.addLayout(folder_layout)
         self.mp4_radio = QRadioButton("MP4 影片")
         self.mp3_radio = QRadioButton("MP3 音訊")
+        self.both_radio = QRadioButton("MP4＋MP3")
+        self.both_radio.setToolTip("同一部影片同時下載 MP4 影片和 MP3 音樂，會排成兩筆任務。")
         self.format_group = QButtonGroup(self)
         self.format_group.addButton(self.mp4_radio)
         self.format_group.addButton(self.mp3_radio)
-        self.mp4_radio.toggled.connect(self._refresh_quality_combo)
+        self.format_group.addButton(self.both_radio)
+        self.format_group.buttonToggled.connect(self._on_format_toggled)
         self.quality_combo = QComboBox()
         self.quality_combo.setMinimumWidth(150)
+        self.mp3_quality_combo = QComboBox()  # 只在選「MP4＋MP3」時顯示；quality_combo 此時為 MP4 的解析度
+        self.mp3_quality_combo.setAccessibleName("MP3 品質")
+        self.mp3_quality_combo.setVisible(False)
         self.subtitles_check = QCheckBox("下載字幕")
         self.subtitles_check.setToolTip("MP4 一併下載字幕，存成與影片同名的 .srt 檔（播放器會自動載入）。\n"
                                         "優先順序：繁體中文 → 中文 → 簡體中文 → 英文；\n"
@@ -300,17 +320,21 @@ class MainWindow(QMainWindow):
         keypad.activated.connect(self.add_button.animateClick)
         fmt_layout.addWidget(self.mp4_radio)
         fmt_layout.addWidget(self.mp3_radio)
+        fmt_layout.addWidget(self.both_radio)
         self.quality_combo.setAccessibleName("品質")
         self.folder_edit.setAccessibleName("儲存至（下載資料夾）")
+        fmt_layout.addSpacing(12)
         fmt_layout.addWidget(QLabel("品質："))
         fmt_layout.addWidget(self.quality_combo)
-        fmt_layout.addWidget(self.subtitles_check)
-        fmt_layout.addSpacing(16)
-        fmt_layout.addWidget(QLabel("儲存至："))
-        fmt_layout.addWidget(self.folder_edit, 1)
-        fmt_layout.addWidget(browse)
+        fmt_layout.addWidget(self.mp3_quality_combo)
         fmt_layout.addSpacing(8)
-        fmt_layout.addWidget(self.add_button)
+        fmt_layout.addWidget(self.subtitles_check)
+        fmt_layout.addStretch(1)
+        folder_layout.addWidget(QLabel("儲存至："))
+        folder_layout.addWidget(self.folder_edit, 1)
+        folder_layout.addWidget(browse)
+        folder_layout.addSpacing(8)
+        folder_layout.addWidget(self.add_button)
         root.addWidget(fmt_group)
 
         # ---- 佇列 ----
@@ -384,9 +408,10 @@ class MainWindow(QMainWindow):
         s = self.ctx.settings
         format_changed = previous is None or s.default_format != previous.default_format
         if format_changed:
-            (self.mp3_radio if s.default_format == MediaFormat.MP3.value else self.mp4_radio).setChecked(True)
-        fmt = self.selected_format()
-        if format_changed or s.default_quality_for(fmt) != previous.default_quality_for(fmt):  # type: ignore[union-attr]
+            {MediaFormat.MP3.value: self.mp3_radio, BOTH_FORMATS: self.both_radio}.get(
+                s.default_format, self.mp4_radio).setChecked(True)
+        if format_changed or any(s.default_quality_for(fmt) != previous.default_quality_for(fmt)  # type: ignore[union-attr]
+                                 for fmt in self.selected_formats()):
             self._refresh_quality_combo()
         if previous is None or s.download_dir != previous.download_dir:
             self.folder_edit.setText(s.download_dir)
@@ -394,25 +419,37 @@ class MainWindow(QMainWindow):
         self.subtitles_check.setChecked(s.download_subtitles)
         self.subtitles_check.blockSignals(False)
 
-    def selected_format(self) -> MediaFormat:
-        return MediaFormat.MP3 if self.mp3_radio.isChecked() else MediaFormat.MP4
+    def selected_formats(self) -> list[MediaFormat]:
+        if self.both_radio.isChecked():
+            return [MediaFormat.MP4, MediaFormat.MP3]
+        return [MediaFormat.MP3 if self.mp3_radio.isChecked() else MediaFormat.MP4]
+
+    def selected_targets(self) -> Targets:
+        """目前選擇的格式與品質。"""
+        combos = (self.quality_combo, self.mp3_quality_combo)
+        return [(fmt, combo.currentData()) for fmt, combo in zip(self.selected_formats(), combos, strict=False)]
 
     def _on_subtitles_toggled(self, checked: bool) -> None:
         if checked != self.ctx.settings.download_subtitles:
             self.ctx.apply_settings(dataclasses.replace(self.ctx.settings, download_subtitles=checked))
 
+    def _on_format_toggled(self, _button: QRadioButton, checked: bool) -> None:
+        if checked:  # 切換時會收到兩次（舊的取消、新的選取）
+            self._refresh_quality_combo()
+
     def _refresh_quality_combo(self) -> None:
-        fmt = self.selected_format()
-        self.subtitles_check.setVisible(fmt is MediaFormat.MP4)
-        self.quality_combo.clear()
-        for key, label in quality_options(fmt).items():
-            self.quality_combo.addItem(label, key)
-        default = self.ctx.settings.default_quality_for(fmt)
-        self.quality_combo.setCurrentIndex(max(0, self.quality_combo.findData(default)))
-        tip = ("目標解析度；原始影片沒有該解析度時會取得最接近的較低解析度，並在佇列中標示實際結果。"
-               if fmt is MediaFormat.MP4 else
-               "目標 MP3 位元率；若原始音源位元率較低，提高輸出位元率不會提升實際音質，佇列中會標示原始音源位元率。")
-        self.quality_combo.setToolTip(tip)
+        formats = self.selected_formats()
+        self.subtitles_check.setVisible(MediaFormat.MP4 in formats)
+        self.mp3_quality_combo.setVisible(len(formats) > 1)
+        for fmt, combo in zip(formats, (self.quality_combo, self.mp3_quality_combo), strict=False):
+            combo.clear()
+            for key, label in quality_options(fmt).items():
+                combo.addItem(label, key)
+            combo.setCurrentIndex(max(0, combo.findData(self.ctx.settings.default_quality_for(fmt))))
+            combo.setToolTip(
+                "目標解析度；原始影片沒有該解析度時會取得最接近的較低解析度，並在佇列中標示實際結果。"
+                if fmt is MediaFormat.MP4 else
+                "目標 MP3 位元率；若原始音源位元率較低，提高輸出位元率不會提升實際音質，佇列中會標示原始音源位元率。")
 
     def open_settings(self) -> None:
         dialog = SettingsDialog(self.ctx.settings, self, channel_resolver=self.ctx.downloader.resolve_channel)
@@ -848,33 +885,36 @@ class MainWindow(QMainWindow):
         whitelist = {c["id"] for c in settings.mcp_auto_channels} if settings.mcp_enabled else set()
         index = self.downloaded_index()
         queued = {(t.url, t.media_format) for t in self.ctx.queue.tasks() if not t.status.is_finished}
-        to_input, specs, skipped = [], [], 0
+        to_input, specs, skipped, videos = [], [], 0, 0
         choice = None
         for parsed, request, channel_id in results:
-            fmt = MediaFormat(request["format"] or settings.default_format)
+            formats = [MediaFormat(request["format"])] if request["format"] else settings.default_formats()
             if channel_id not in whitelist or not self.ctx.current_tools().available:
                 to_input.append(parsed.original)
                 if request["format"]:
                     choice = (request["format"], mcp_server.valid_quality(request["format"], request["quality"]))
                 continue
             url = parsed.video_url or parsed.original
-            if (url, fmt) in queued or index.find(url, fmt) is not None:
+            wanted = [f for f in formats if (url, f) not in queued and index.find(url, f) is None]
+            if not wanted:
                 skipped += 1  # 已在佇列或已經下載過（檔案還在）：不重複下載
                 continue
-            quality = mcp_server.valid_quality(fmt.value, request["quality"]) or settings.default_quality_for(fmt)
-            specs.append(TaskSpec(url, fmt, quality, settings.download_dir))
-            queued.add((url, fmt))
+            videos += 1
+            for fmt in wanted:
+                quality = mcp_server.valid_quality(fmt.value, request["quality"]) or settings.default_quality_for(fmt)
+                specs.append(TaskSpec(url, fmt, quality, settings.download_dir))
+                queued.add((url, fmt))
         auto_note = ""
         if specs:
             try:
                 Path(settings.download_dir).mkdir(parents=True, exist_ok=True)
                 self.ctx.queue.add_tasks(specs)
-                auto_note = f"已自動加入 {len(specs)} 部影片到佇列（自動下載頻道）"
+                auto_note = f"已自動加入 {videos} 部影片到佇列（自動下載頻道）"
                 if self.ctx.queue.is_paused:
                     auto_note += "，佇列目前暫停中"
             except (OSError, RuntimeError):
                 log.warning("無法自動加入 AI 助理的影片", exc_info=True)
-                to_input += [s.url for s in specs]
+                to_input += list(dict.fromkeys(s.url for s in specs))
         if skipped:
             auto_note += ("；" if auto_note else "") + f"{skipped} 部已下載過或已在佇列中，已略過"
         self._put_mcp_urls_in_input(to_input, client, choice, auto_note)
@@ -1023,20 +1063,20 @@ class MainWindow(QMainWindow):
             else:
                 singles.append(item.video_url)  # type: ignore[arg-type]
 
-        fmt, quality = self.selected_format(), self.quality_combo.currentData()
+        targets = self.selected_targets()
         if clip is not None:
             # 片段：只下載貼上的那一部影片（網址含播放清單時也不展開清單）
-            if self._finish_add([result.valid[0].video_url], fmt, quality, output_dir, notes,  # type: ignore[list-item]
+            if self._finish_add([result.valid[0].video_url], targets, output_dir, notes,  # type: ignore[list-item]
                                 clip=clip):
                 self._reset_clip()
             return
         if playlists:
-            self._expand_playlists(playlists, singles, fmt, quality, output_dir, notes)
+            self._expand_playlists(playlists, singles, targets, output_dir, notes)
         else:
-            self._finish_add(singles, fmt, quality, output_dir, notes)
+            self._finish_add(singles, targets, output_dir, notes)
 
-    def _expand_playlists(self, playlists: list[ParsedUrl], singles: list[str], fmt: MediaFormat,
-                          quality: str, output_dir: str, notes: list[str]) -> None:
+    def _expand_playlists(self, playlists: list[ParsedUrl], singles: list[str], targets: Targets,
+                          output_dir: str, notes: list[str]) -> None:
         downloader = self.ctx.downloader
 
         def work() -> list[tuple[ParsedUrl, PlaylistInfo | Exception]]:
@@ -1049,7 +1089,7 @@ class MainWindow(QMainWindow):
             return results
 
         self._set_expanding(True)
-        self._expand_context = (singles, fmt, quality, output_dir, notes)
+        self._expand_context = (singles, targets, output_dir, notes)
         job = BackgroundJob(work)
         # 連接到 QObject 的方法（而非 lambda），確保結果在主執行緒處理；並保留 job 參照直到完成
         job.signals.succeeded.connect(self._on_playlists_expanded)
@@ -1074,7 +1114,7 @@ class MainWindow(QMainWindow):
     def _on_playlists_expanded(self, results) -> None:
         self._jobs.clear()
         self._set_expanding(False)
-        singles, fmt, quality, output_dir, notes = self._expand_context
+        singles, targets, output_dir, notes = self._expand_context
         if self._closing:
             return
         groups: list[PlaylistGroup] = []
@@ -1093,17 +1133,17 @@ class MainWindow(QMainWindow):
             if not entries:
                 notes.append(f"• 播放清單「{title}」中沒有可下載的影片。")
                 continue
-            groups.append(PlaylistGroup(title, entries, preselect, outcome.truncated))
-        index = self.downloaded_index() if groups else None
-        for group in groups:
-            group.names = {e.url: self.planned_name(e, fmt) for e in group.entries if e.title != PASTED_VIDEO_TITLE}
-            for entry in group.entries:
-                found = index.find(entry.url, fmt) if index is not None else None
-                if found is not None:
-                    group.downloaded[entry.url] = str(found)
+            groups.append(PlaylistGroup(title, entries, preselect, outcome.truncated,
+                                        playlist_id=item.playlist_id or ""))
+        if groups:
+            index = self.downloaded_index()
+            for group in groups:
+                self._fill_group(group, targets, index)
         folders: dict[str, str] = {}
         titles = {e.url: e.title for g in groups for e in g.entries if e.title and e.title != PASTED_VIDEO_TITLE}
         picked: set[str] = set()
+        have: set[tuple[str, MediaFormat]] = set()
+        remembered = 0
         if groups:
             self._custom_names = {}
             chosen = self.choose_playlist_entries(groups, output_dir)
@@ -1117,10 +1157,48 @@ class MainWindow(QMainWindow):
                         picked.add(url)
                         if folder:
                             folders.setdefault(url, folder)
-                    if self.ctx.settings.playlist_m3u:
-                        self._add_playlist_batch(group, urls, folder or output_dir, fmt)
-        self._finish_add(singles, fmt, quality, output_dir, notes, folders=folders, titles=titles,
-                         names=self._custom_names, confirmed=picked)
+                    group_have = self._already_have(group, urls, targets)
+                    have |= group_have
+                    self._add_playlist_batches(group, urls, folder or output_dir, targets, group_have)
+                    remembered += self._remember_playlist(group, urls, folder or output_dir, targets)
+        self._finish_add(singles, targets, output_dir, notes, folders=folders, titles=titles,
+                         names=self._custom_names, confirmed=picked, have=have,
+                         status_note="已記住播放清單，之後可用「工具 → 檢查播放清單的新歌」" if remembered else "")
+
+    def _fill_group(self, group: PlaylistGroup, targets: Targets, index: DownloadedIndex) -> None:
+        """填入選歌視窗要顯示的預計檔名，以及每部影片已下載過哪些格式。"""
+        group.names = {e.url: self.planned_name(e, targets[0][0]) for e in group.entries
+                       if e.title != PASTED_VIDEO_TITLE}
+        group.files = {fmt.value: {} for fmt, _ in targets}
+        for url in group.all_urls():
+            for fmt, _ in targets:
+                if (found := index.find(url, fmt)) is not None:
+                    group.files[fmt.value][url] = str(found)
+            existing = [fmt for fmt, _ in targets if url in group.files[fmt.value]]
+            if len(existing) == len(targets):
+                group.downloaded[url] = group.files[existing[0].value][url]
+            elif existing:
+                group.partial[url] = "已有 " + "、".join(fmt.label for fmt in existing)
+
+    @staticmethod
+    def _already_have(group: PlaylistGroup, urls: list[str], targets: Targets) -> set[tuple[str, MediaFormat]]:
+        """勾選的影片中已有其中一種格式的：只補下載還缺的格式（全部都有而仍勾選時，表示要重新下載）。"""
+        return {(url, fmt) for url in urls if url in group.partial
+                for fmt, _ in targets if url in group.files[fmt.value]}
+
+    def _remember_playlist(self, group: PlaylistGroup, urls: list[str], folder: str, targets: Targets) -> bool:
+        """記住這個播放清單，之後可檢查新歌；只下載其中一首或 YouTube 自動產生的合輯不記。"""
+        if (not urls or not group.playlist_id or is_mix(group.playlist_id)
+                or (len(urls) < 2 and group.preselect_video_id is not None)):
+            return False
+        try:
+            self._saved_playlists.remember(SavedPlaylist(
+                group.playlist_id, group.title, [[fmt.value, quality] for fmt, quality in targets], folder,
+                available_ids(e for e in group.entries if e.title != PASTED_VIDEO_TITLE)))
+        except Exception:  # 附加功能：失敗時不影響下載
+            log.warning("無法記住播放清單", exc_info=True)
+            return False
+        return True
 
     def downloaded_index(self) -> DownloadedIndex:
         try:
@@ -1140,18 +1218,21 @@ class MainWindow(QMainWindow):
                 return sanitize_filename(cleaned.display)
         return sanitize_filename(entry.title)
 
-    def _add_playlist_batch(self, group: PlaylistGroup, urls: list[str], folder: str, fmt: MediaFormat) -> None:
-        """記錄播放清單檔（.m3u8）批次；同一個資料夾中已下載過的歌也列入，清單才會完整（播放清單同步）。"""
-        chosen = set(urls)
-        known = {}
-        for url, path in group.downloaded.items():
-            if url not in chosen and same_folder(str(Path(path).parent), folder):
-                known[url] = Path(path).name
-        ordered = [e.url for e in group.entries if e.url in chosen or e.url in known]
-        try:
-            self._playlist_files.add_batch(folder, group.title, fmt.value, ordered, known_files=known)
-        except Exception:
-            log.warning("無法記錄播放清單檔", exc_info=True)
+    def _add_playlist_batches(self, group: PlaylistGroup, urls: list[str], folder: str, targets: Targets,
+                              have: set[tuple[str, MediaFormat]]) -> None:
+        """記錄播放清單檔（.m3u8）批次，每種格式一個；同一個資料夾中已下載過的歌也列入，清單才會完整（播放清單同步）。"""
+        if not self.ctx.settings.playlist_m3u:
+            return
+        for fmt, _ in targets:
+            chosen = {url for url in urls if (url, fmt) not in have}
+            known = {url: Path(path).name for url, path in group.files[fmt.value].items()
+                     if url not in chosen and same_folder(str(Path(path).parent), folder)}
+            ordered = [url for url in group.all_urls() if url in chosen or url in known]
+            try:
+                self._playlist_files.add_batch(folder, group.title, fmt.value, ordered, known_files=known,
+                                               name_suffix=f"（{fmt.label}）" if len(targets) > 1 else "")
+            except Exception:
+                log.warning("無法記錄播放清單檔", exc_info=True)
 
     def _playlist_folder(self, output_dir: str, group: PlaylistGroup, urls: list[str]) -> str | None:
         """播放清單的影片存到以清單名稱命名的子資料夾；只下載貼上的那一支影片時不另建資料夾。"""
@@ -1164,14 +1245,17 @@ class MainWindow(QMainWindow):
         # YouTube 合輯的標題是「Mix - <第一首的完整標題>」：整理成「合輯 - 演出者 - 歌名」當資料夾名稱
         return str(Path(output_dir) / sanitize_filename(clean_playlist_title(group.title) or "播放清單"))
 
-    def choose_playlist_entries(self, groups: list[PlaylistGroup], output_dir: str = "") -> list[list[str]] | None:
-        """顯示播放清單選擇對話框；依清單回傳勾選的影片網址，取消時回傳 None。"""
+    def choose_playlist_entries(self, groups: list[PlaylistGroup], output_dir: str = "",
+                                new_only: bool = False) -> list[list[str]] | None:
+        """顯示播放清單選擇對話框；依清單回傳勾選的影片網址，取消時回傳 None。new_only：只列出新歌（檢查新歌）。"""
         folder = output_dir or self.folder_edit.text()
-        if self.ctx.settings.playlist_subfolder:
+        if new_only:
+            destination = "儲存位置：各播放清單原本的資料夾"
+        elif self.ctx.settings.playlist_subfolder:
             destination = f"儲存位置：{Path(folder) / '（清單名稱）'}（只下載貼上的那一支時存在 {folder}）"
         else:
             destination = f"儲存位置：{folder}"
-        dialog = PlaylistPickerDialog(groups, MAX_PLAYLIST_ITEMS, self, destination=destination)
+        dialog = PlaylistPickerDialog(groups, MAX_PLAYLIST_ITEMS, self, destination=destination, new_only=new_only)
         accepted = dialog.exec()
         names, selected = dialog.custom_names(), dialog.selected_by_group()
         dialog.deleteLater()
@@ -1179,6 +1263,67 @@ class MainWindow(QMainWindow):
             return None
         self._custom_names = names
         return selected
+
+    # ================= 檢查播放清單的新歌 =================
+    def open_saved_playlists(self) -> None:
+        downloader = self.ctx.downloader
+        dialog = SavedPlaylistsDialog(
+            self._saved_playlists, lambda url: downloader.extract_playlist(url, MAX_PLAYLIST_ITEMS),
+            lambda playlist, info: len(playlist.new_entries(info.entries, self.downloaded_index())),
+            self.add_new_songs, self)
+        self._playlist_checkers.add(dialog)
+        dialog.idle.connect(self._release_playlist_checkers)
+        dialog.exec()
+        self._release_playlist_checkers()
+
+    def _release_playlist_checkers(self) -> None:
+        for dialog in [d for d in self._playlist_checkers if d.is_closed() and not d.is_checking()]:
+            self._playlist_checkers.discard(dialog)
+            dialog.deleteLater()
+
+    def add_new_songs(self, found: list[tuple[SavedPlaylist, PlaylistInfo]]) -> bool:
+        """讓使用者挑選各清單的新歌並加入佇列（沿用各清單原本的格式、品質與資料夾）；取消或無法加入時回傳 False。"""
+        if not self.ctx.current_tools().available:
+            self._refresh_dependency_banner()
+            QMessageBox.warning(self, "缺少 FFmpeg", converter.FFMPEG_INSTALL_GUIDE)
+            return False
+        index = self.downloaded_index()
+        ready: list[tuple[SavedPlaylist, PlaylistInfo, PlaylistGroup]] = []
+        for playlist, info in found:
+            group = PlaylistGroup(playlist.title, playlist.new_entries(info.entries, index), None, info.truncated,
+                                  order=[e.url for e in info.entries], playlist_id=playlist.playlist_id)
+            if group.entries:
+                self._fill_group(group, playlist.targets, index)
+                ready.append((playlist, info, group))
+        if not ready:
+            return True  # 檢查之後已經從其他地方下載了
+        self._custom_names = {}
+        chosen = self.choose_playlist_entries([group for *_, group in ready], "", True)
+        if chosen is None:
+            return False
+        notes: list[str] = []
+        specs: list[TaskSpec] = []
+        skipped = 0
+        for (playlist, info, group), urls in zip(ready, chosen, strict=True):
+            if urls:
+                try:
+                    Path(playlist.folder).mkdir(parents=True, exist_ok=True)
+                except OSError as exc:
+                    notes.append(f"• 播放清單「{playlist.title}」的資料夾無法使用，沒有加入：\n"
+                                 f"   {playlist.folder}\n   {explain_error(exc)}")
+                    continue  # 不標記為看過，之後可再檢查
+                have = self._already_have(group, urls, playlist.targets)
+                made, repeated = self._make_specs(urls, playlist.targets, playlist.folder,
+                                                  titles={e.url: e.title for e in group.entries if e.title},
+                                                  names=self._custom_names, have=have, pending=specs)
+                specs += made
+                skipped += repeated
+                self._add_playlist_batches(group, urls, playlist.folder, playlist.targets, have)
+            self._saved_playlists.mark_checked(playlist.key, available_ids(info.entries))
+        if skipped:
+            notes.append(f"已略過 {skipped} 個已在佇列中的相同任務。")
+        self._commit_specs(specs, notes, clear_input=False)
+        return True
 
     def open_converter(self, files: list[Path] | None = None) -> ConvertDialog:
         """開啟「本機檔案轉 MP3」（非強制回應視窗，轉檔時仍可操作主視窗）。"""
@@ -1219,6 +1364,7 @@ class MainWindow(QMainWindow):
         self.ctx.queue.rename_folder(str(old), str(new))
         try:
             self._playlist_files.rename_folder(str(old), str(new))
+            self._saved_playlists.rename_folder(str(old), str(new))
         except Exception:
             log.warning("無法更新播放清單紀錄", exc_info=True)
         moved = replace_path_prefix(self.folder_edit.text(), str(old), str(new))
@@ -1242,22 +1388,46 @@ class MainWindow(QMainWindow):
         output_dir = self._ensure_output_dir()
         if output_dir is None:
             return []
-        return self._finish_add([url], fmt, quality, output_dir, [], clear_input=False,
+        return self._finish_add([url], [(fmt, quality)], output_dir, [], clear_input=False,
                                 titles={url: title} if title else None, check_downloaded=False)
 
-    def _finish_add(self, urls: list[str], fmt: MediaFormat, quality: str, output_dir: str,
+    def _finish_add(self, urls: list[str], targets: Targets, output_dir: str,
                     notes: list[str], clear_input: bool = True, folders: dict[str, str] | None = None,
                     titles: dict[str, str] | None = None, names: dict[str, str] | None = None,
                     clip: tuple[float | None, float | None] | None = None, check_downloaded: bool = True,
-                    confirmed: set[str] | None = None) -> list[DownloadTask]:
+                    confirmed: set[str] | None = None, have: set[tuple[str, MediaFormat]] | None = None,
+                    status_note: str = "") -> list[DownloadTask]:
         """加入佇列；folders 可為個別網址指定儲存資料夾（例如播放清單子資料夾），
         titles 為已知的影片名稱（下載開始前就能在佇列中顯示，開始下載後以實際名稱更新），
         names 為使用者修改過的檔名，clip 為只下載片段的（開始, 結束）秒數。
-        check_downloaded：已下載過（檔案還在）的影片先詢問；confirmed 中的網址（已在選歌視窗確認）不再詢問。"""
+        check_downloaded：已下載過（檔案還在）的影片先詢問；confirmed 中的網址（已在選歌視窗確認）不再詢問。
+        have：已經有的（網址, 格式），不再下載；status_note：加入後附加在狀態列的說明。"""
+        specs, skipped = self._make_specs(urls, targets, output_dir, folders, titles, names, clip, have)
+        if skipped:
+            notes.append(f"已略過 {skipped} 個已在佇列中的相同任務。")
+        if check_downloaded and clip is None and specs:
+            unchecked = [s for s in specs if s.url not in (confirmed or set())]
+            if unchecked:
+                decided = self._confirm_already_downloaded(unchecked)
+                if decided is None:
+                    return []
+                specs = [s for s in specs if s not in decided]
+                if decided:
+                    unit = "部" if len(targets) == 1 else "個"
+                    notes.append(f"已略過 {len(decided)} {unit}已經下載過的{'影片' if len(targets) == 1 else '檔案'}。")
+        return self._commit_specs(specs, notes, clear_input, status_note)
+
+    def _make_specs(self, urls: list[str], targets: Targets, output_dir: str, folders: dict[str, str] | None = None,
+                    titles: dict[str, str] | None = None, names: dict[str, str] | None = None,
+                    clip: tuple[float | None, float | None] | None = None,
+                    have: set[tuple[str, MediaFormat]] | None = None,
+                    pending: list[TaskSpec] | None = None) -> tuple[list[TaskSpec], int]:
+        """網址 × 格式 → 任務；回傳（任務, 略過的筆數）。pending：同一次操作中已準備加入的任務。
+
+        去除重複（播放清單展開後可能與單一網址重複）並略過佇列中尚未完成的相同任務。"""
         clip_start, clip_end = clip or (None, None)
-        # 去除重複（播放清單展開後可能與單一網址重複）並略過佇列中尚未完成的相同任務
         existing = {(t.url, t.media_format, t.quality, t.output_dir, t.clip_start, t.clip_end)
-                    for t in self.ctx.queue.tasks() if not t.status.is_finished}
+                    for t in [*(t for t in self.ctx.queue.tasks() if not t.status.is_finished), *(pending or [])]}
         seen: set[str] = set()
         specs: list[TaskSpec] = []
         skipped = 0
@@ -1268,54 +1438,56 @@ class MainWindow(QMainWindow):
                 continue
             seen.add(key)
             target = (folders or {}).get(url, output_dir)
-            if (url, fmt, quality, target, clip_start, clip_end) in existing:
-                skipped += 1
-                continue
-            specs.append(TaskSpec(url=url, media_format=fmt, quality=quality, output_dir=target,
-                                  title=(titles or {}).get(url, ""), file_name=(names or {}).get(url, ""),
-                                  clip_start=clip_start, clip_end=clip_end))
-        if skipped:
-            notes.append(f"已略過 {skipped} 個已在佇列中的相同任務。")
-        if check_downloaded and clip is None and specs:
-            unchecked = [s for s in specs if s.url not in (confirmed or set())]
-            if unchecked:
-                decided = self._confirm_already_downloaded(unchecked, fmt)
-                if decided is None:
-                    return []
-                specs = [s for s in specs if s not in decided]
-                if decided:
-                    notes.append(f"已略過 {len(decided)} 部已經下載過的影片。")
+            for fmt, quality in targets:
+                if (url, fmt) in (have or set()):
+                    continue
+                if (url, fmt, quality, target, clip_start, clip_end) in existing:
+                    skipped += 1
+                    continue
+                specs.append(TaskSpec(url=url, media_format=fmt, quality=quality, output_dir=target,
+                                      title=(titles or {}).get(url, ""), file_name=(names or {}).get(url, ""),
+                                      clip_start=clip_start, clip_end=clip_end))
+        return specs, skipped
+
+    def _commit_specs(self, specs: list[TaskSpec], notes: list[str], clear_input: bool,
+                      status_note: str = "") -> list[DownloadTask]:
+        """把任務加入佇列，並顯示結果與略過的項目。"""
         added = self.ctx.queue.add_tasks(specs) if specs else []
         if added:
             if clear_input:
                 self.url_input.clear()
-            self.statusBar().showMessage(f"已加入 {len(added)} 筆任務", 5000)
-            if self.ctx.queue.is_paused and not self.ctx.queue.has_active_tasks():
-                self.statusBar().showMessage(
-                    f"已加入 {len(added)} 筆任務（佇列目前暫停中，按「開始佇列」開始下載）", 8000)
+            paused = self.ctx.queue.is_paused and not self.ctx.queue.has_active_tasks()
+            self.statusBar().showMessage(
+                f"已加入 {len(added)} 筆任務" + ("（佇列目前暫停中，按「開始佇列」開始下載）" if paused else "")
+                + (f"；{status_note}" if status_note else ""), 12000 if status_note else 8000 if paused else 5000)
         if notes:
             QMessageBox.information(self, "加入佇列", plain("\n\n".join(notes)))
         return added
 
-    def _confirm_already_downloaded(self, specs: list[TaskSpec], fmt: MediaFormat) -> list[TaskSpec] | None:
+    def _confirm_already_downloaded(self, specs: list[TaskSpec]) -> list[TaskSpec] | None:
         """已下載過（同格式、檔案還在）的影片先詢問。回傳要略過的任務；按「取消」時回傳 None。"""
         index = self.downloaded_index()
-        found = [(s, index.find(s.url, fmt)) for s in specs]
+        found = [(s, index.find(s.url, s.media_format)) for s in specs]
         found = [(s, path) for s, path in found if path is not None]
         if not found:
             return []
-        answer = self.ask_already_downloaded([path for _, path in found], fmt)
+        formats = {s.media_format for s in specs}
+        answer = self.ask_already_downloaded([path for _, path in found], formats.pop() if len(formats) == 1 else None)
         if answer == "skip":
             return [s for s, _ in found]
         return [] if answer == "again" else None
 
-    def ask_already_downloaded(self, files: list[Path], fmt: MediaFormat) -> str | None:
-        """詢問已下載過的影片要怎麼處理：回傳 "skip"（略過）、"again"（仍要下載）或 None（取消加入）。"""
+    def ask_already_downloaded(self, files: list[Path], fmt: MediaFormat | None) -> str | None:
+        """詢問已下載過的影片要怎麼處理：回傳 "skip"（略過）、"again"（仍要下載）或 None（取消加入）。
+        fmt：這次下載的格式；同時下載兩種格式時為 None（files 可能包含兩種格式）。"""
         listed = "\n".join(f"• {path.name}" for path in files[:5])
-        more = f"\n…等共 {len(files)} 部" if len(files) > 5 else ""
+        more = f"\n…等共 {len(files)} {'部' if fmt else '個'}" if len(files) > 5 else ""
+        intro = (f"以下 {len(files)} 部影片之前已經下載成 {fmt.label}，檔案還在：" if fmt
+                 else f"以下 {len(files)} 個檔案之前已經下載過，而且還在：")
+        question = "要略過這些影片" if fmt else "要略過這些檔案（只下載還沒有的格式）"
         box = QMessageBox(QMessageBox.Icon.Question, "已經下載過",
-                          f"以下 {len(files)} 部影片之前已經下載成 {fmt.label}，檔案還在：\n\n{listed}{more}\n\n"
-                          "要略過這些影片，還是再下載一次？（再下載一次不會覆蓋原檔，新檔名會加上編號）", parent=self)
+                          f"{intro}\n\n{listed}{more}\n\n"
+                          f"{question}，還是再下載一次？（再下載一次不會覆蓋原檔，新檔名會加上編號）", parent=self)
         skip = box.addButton("略過已下載的", QMessageBox.ButtonRole.AcceptRole)
         again = box.addButton("仍要下載", QMessageBox.ButtonRole.DestructiveRole)
         box.addButton("取消", QMessageBox.ButtonRole.RejectRole)
@@ -1410,6 +1582,12 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(message, 6000)
         return removed
 
+    def _move_tasks(self, tasks: list[DownloadTask], front: bool) -> None:
+        count = self.ctx.queue.move_to([t.id for t in tasks], front)  # type: ignore[misc]
+        place = "最前面，會優先下載" if front else "最後面"
+        self.statusBar().showMessage(f"已把 {count} 筆任務移到{place}" if count else "選取的任務已經開始下載，無法移動",
+                                     5000)
+
     def _cancel_tasks(self, tasks: list[DownloadTask]) -> None:
         count = sum(1 for t in tasks if self.ctx.queue.cancel(t.id))  # type: ignore[arg-type]
         self.statusBar().showMessage(f"已取消 {count} 筆任務", 5000)
@@ -1447,8 +1625,10 @@ class MainWindow(QMainWindow):
         menu.addAction("複製網址", lambda: QGuiApplication.clipboard().setText(task.url))
         if task.status is TaskStatus.WAITING:
             menu.addSeparator()
+            menu.addAction("移到最前面（優先下載）", lambda: self._move_tasks([task], True))
             menu.addAction("上移", lambda: queue.move(task.id, -1))
             menu.addAction("下移", lambda: queue.move(task.id, 1))
+            menu.addAction("移到最後面", lambda: self._move_tasks([task], False))
         if not task.status.is_active:
             menu.addSeparator()
             menu.addAction("從佇列移除（不刪除檔案）", lambda: queue.remove(task.id))
@@ -1462,6 +1642,11 @@ class MainWindow(QMainWindow):
         cancellable = [t for t in selected if not t.status.is_finished]
         retryable = [t for t in selected if t.status in (TaskStatus.FAILED, TaskStatus.CANCELLED)]
         removable = [t for t in selected if not t.status.is_active]
+        waiting = [t for t in selected if t.status is TaskStatus.WAITING]
+        if waiting:
+            menu.addAction(f"移到最前面，優先下載（{len(waiting)} 筆）", lambda: self._move_tasks(waiting, True))
+            menu.addAction(f"移到最後面（{len(waiting)} 筆）", lambda: self._move_tasks(waiting, False))
+            menu.addSeparator()
         if cancellable:
             menu.addAction(f"取消所選（{len(cancellable)} 筆）", lambda: self._cancel_tasks(cancellable))
         if retryable:
@@ -1617,6 +1802,7 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage(message, 20000)
         elif forgotten := self.ctx.forget_deleted_files():
             self.statusBar().showMessage(f"有 {forgotten} 個已下載的檔案已被刪除，已從下載清單與紀錄中移除", 20000)
+        self.ctx.forget_deleted_playlists()
         unfinished = self.ctx.queue.restore()
         if unfinished and ask:
             answer = QMessageBox.question(

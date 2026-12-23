@@ -47,11 +47,12 @@ class PlaylistFileStore:
         self._db.set_setting(SETTING_KEY, batches[-MAX_BATCHES:])
 
     def add_batch(self, folder: str, title: str, media_format: str, urls: list[str],
-                  known_files: dict[str, str] | None = None) -> bool:
+                  known_files: dict[str, str] | None = None, name_suffix: str = "") -> bool:
         """記錄一個播放清單批次；少於 2 部影片時不需要清單檔。
 
         known_files：同一資料夾中之前已下載的歌（網址 → 檔名）。同一個資料夾、清單名稱與格式已有批次時
         （再次加入同一個播放清單，只下載新歌），沿用該批次與它的清單檔，不另外產生「清單名稱 (1).m3u8」。
+        name_suffix：清單檔名的後綴（MP4 與 MP3 一起下載時為「（MP4）」「（MP3）」，避免兩個清單檔同名）。
         """
         urls = list(dict.fromkeys(urls))
         if len(urls) < 2:
@@ -69,7 +70,7 @@ class PlaylistFileStore:
                 break
         else:
             batches.append({"id": uuid.uuid4().hex, "folder": folder, "title": title, "format": media_format,
-                            "urls": urls, "files": dict(known_files or {}), "m3u": ""})
+                            "urls": urls, "files": dict(known_files or {}), "m3u": "", "suffix": name_suffix})
         self._save(batches)
         return True
 
@@ -123,7 +124,8 @@ class PlaylistFileStore:
         if batch.get("m3u"):
             target = folder / batch["m3u"]
         else:
-            target = _unused_name(folder, sanitize_filename(batch["title"]) or "播放清單")
+            stem = sanitize_filename(batch["title"]) or "播放清單"
+            target = _unused_name(folder, stem + str(batch.get("suffix") or ""))
             batch["m3u"] = target.name
         lines = ["#EXTM3U"]
         for name in entries:

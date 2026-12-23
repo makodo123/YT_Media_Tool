@@ -240,6 +240,12 @@ class Database:
         with self.transaction() as conn:
             conn.execute(f"UPDATE download_tasks SET {assignments} WHERE id = :_id", params)  # noqa: S608
 
+    def set_sort_orders(self, orders: dict[int, int]) -> None:
+        """一次更新多個任務的順序（任務編號 → 順序）。"""
+        with self.transaction() as conn:
+            conn.executemany("UPDATE download_tasks SET sort_order = ? WHERE id = ?",
+                             [(order, task_id) for task_id, order in orders.items()])
+
     def delete_task(self, task_id: int) -> None:
         with self.transaction() as conn:
             conn.execute("DELETE FROM download_tasks WHERE id = ?", (task_id,))
