@@ -174,3 +174,13 @@ def test_readme_links_work_outside_the_repository():
     text = (Path(__file__).resolve().parents[1] / "README.md").read_text(encoding="utf-8")
     links = re.findall(r"\]\(([^)\s]+)\)", text)
     assert links and [link for link in links if not link.startswith(("https://", "#"))] == []
+
+
+def test_workflow_actions_are_pinned_to_commits():
+    """標籤（@v5）可以被改指向別的程式碼；發布流程有寫入權限，必須固定到 commit。"""
+    import re
+    from pathlib import Path
+
+    folder = Path(__file__).resolve().parents[1] / ".github" / "workflows"
+    used = [line for f in folder.glob("*.yml") for line in re.findall(r"uses:\s*(\S+)", f.read_text(encoding="utf-8"))]
+    assert used and [u for u in used if not re.fullmatch(r"[\w./-]+@[0-9a-f]{40}", u)] == []

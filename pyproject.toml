@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "yt-media-tool"
-version = "2.12.4"
+version = "2.12.5"
 description = "YT Media Tool — Windows 10 / 11 桌面 YouTube 影音下載工具（PySide6 + yt-dlp + FFmpeg）"
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
@@ -15,7 +15,7 @@ dependencies = [
     "PySide6-Essentials==6.12.1",
     "yt-dlp[default]==2026.12.12",
     "yt-dlp-ejs==0.9.0",
-    "deno==2.9.9",
+    "deno==2.9.10",
 ]
 
 [project.optional-dependencies]

@@ -17,4 +17,4 @@ charset-normalizer==3.5.3
 idna==3.22
 
 # yt-dlp 處理 YouTube 所需的 JavaScript 執行環境（MIT 授權，打包時隨附 deno.exe）
-deno==2.9.9
+deno==2.9.10

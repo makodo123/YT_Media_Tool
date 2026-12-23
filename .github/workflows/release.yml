@@ -36,7 +36,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
         with:
           persist-credentials: false  # 不把有寫入權限的 token 留在 .git/config，避免建置中執行的套件取得
 
@@ -84,7 +84,7 @@ jobs:
             Write-Output "::error::標籤 $tag 與程式版本 v$ver 不一致"; exit 1
           }
 
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1  # v6.3.0
         if: env.RELEASE_EXISTS != 'true'
         with:
           python-version: "3.12"

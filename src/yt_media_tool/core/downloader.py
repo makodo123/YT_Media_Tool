@@ -409,7 +409,7 @@ class Downloader:
     # ---- 頻道（AI 助理自動下載白名單）----
     def _extract_without_download(self, url: str, extra: dict[str, Any]) -> dict[str, Any]:
         logger = _YdlLogger(None)
-        with tempfile.TemporaryDirectory(prefix="ytmt_info_") as work_dir:
+        with tempfile.TemporaryDirectory(prefix="ytmt_info_", dir=paths.private_temp_dir()) as work_dir:
             cookie_options = ydl_cookie_options(self._cookies_provider(), Path(work_dir))
             opts = self._base_options(logger, None, cookie_options)
             opts.update(extra)
@@ -442,8 +442,8 @@ class Downloader:
     # ---- 播放清單展開 ----
     def extract_playlist(self, url: str, limit: int = 500) -> PlaylistInfo:
         logger = _YdlLogger(None)
-        # cookies.txt 副本放在用完即刪的暫存資料夾
-        with tempfile.TemporaryDirectory(prefix="ytmt_playlist_") as work_dir:
+        # cookies.txt 副本放在 AppData 的私有暫存資料夾：讀取途中關閉程式時來不及刪除的，下次啟動會清除
+        with tempfile.TemporaryDirectory(prefix="ytmt_playlist_", dir=paths.private_temp_dir()) as work_dir:
             cookie_options = ydl_cookie_options(self._cookies_provider(), Path(work_dir))
             opts = self._base_options(logger, None, cookie_options)
             opts.update({"noplaylist": False, "extract_flat": "in_playlist", "playlistend": limit + 1})

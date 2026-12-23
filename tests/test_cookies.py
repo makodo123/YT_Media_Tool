@@ -155,3 +155,58 @@ def test_leftover_cookie_copies_are_cleared_on_startup(isolated_app_data):
     (paths.private_temp_dir() / "stray.tmp").write_text("x", encoding="utf-8")
     assert paths.clear_private_temp() == 2
     assert list(paths.private_temp_dir().iterdir()) == []
+
+
+@pytest.mark.parametrize("read", ["extract_playlist", "video_channel"])
+def test_cookie_copy_for_reading_info_stays_in_private_temp(tmp_path, monkeypatch, read):
+    """讀取播放清單 / 頻道途中關閉程式時來不及刪除副本：必須放在下次啟動會清除的私有暫存資料夾。"""
+    import tempfile
+
+    from yt_media_tool.core import converter
+    from yt_media_tool.core.downloader import Downloader
+    from yt_media_tool.utils import paths
+
+    system_temp = tmp_path / "system_temp"
+    system_temp.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(system_temp))
+    monkeypatch.setenv("YTMT_DATA_DIR", str(tmp_path / "data"))
+    source = tmp_path / "c.txt"
+    source.write_text("secret", encoding="utf-8")
+    seen = []
+
+    class FakeYdl:
+        def __init__(self, opts):
+            seen.append(opts["cookiefile"])
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return None
+
+        def extract_info(self, url, download):
+            assert list(system_temp.iterdir()) == []
+            return {}
+
+    downloader = Downloader(converter.ToolInfo, converter.JsRuntimeInfo, ydl_factory=FakeYdl,
+                            cookies_provider=lambda: CookieConfig("file", str(source)))
+    getattr(downloader, read)("https://www.youtube.com/watch?v=aaaaaaaaaaa")
+    assert len(seen) == 1 and seen[0].startswith(str(paths.private_temp_dir()))
+    assert list(paths.private_temp_dir().iterdir()) == []
+
+
+def test_startup_uses_private_temp_and_removes_old_copies(tmp_path, monkeypatch):
+    import tempfile
+
+    from yt_media_tool.utils import paths
+
+    system_temp = tmp_path / "system_temp"
+    monkeypatch.setenv("YTMT_DATA_DIR", str(tmp_path / "data"))
+    for name in ("ytmt_playlist_ab12cd_9", "ytmt_info_abcdefgh", "ytmt_playlist_notes", "other"):
+        (system_temp / name).mkdir(parents=True)
+        (system_temp / name / "cookies.txt").write_text("x", encoding="utf-8")
+    monkeypatch.setattr(tempfile, "tempdir", str(system_temp))
+    paths.use_private_temp()
+    assert {p.name for p in system_temp.iterdir()} == {"ytmt_playlist_notes", "other"}  # 只刪本程式建立的
+    # yt-dlp 讀取 Firefox 登入資訊時的資料庫副本也會放在這裡
+    assert tempfile.gettempdir() == str(paths.private_temp_dir())

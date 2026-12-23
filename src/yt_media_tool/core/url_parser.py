@@ -103,13 +103,18 @@ def _split_url(text: str) -> tuple[SplitResult, str]:
         raise UrlParseError("不是有效的網址") from exc
 
 
-_VIDEO_ID = re.compile(r"^[A-Za-z0-9_-]{11}$")
+_VIDEO_ID = re.compile(r"^[A-Za-z0-9_-]{11}\Z")  # 「$」也會接受結尾的換行字元，因此用「\Z」
 # 清單 ID 長度不一：一般清單 34 碼，「稍後觀看」WL、「喜歡的影片」LL、「我的合輯」RDMM 等只有 2～4 碼
-_PLAYLIST_ID = re.compile(r"^[A-Za-z0-9_-]{2,64}$")
+_PLAYLIST_ID = re.compile(r"^[A-Za-z0-9_-]{2,64}\Z")
 _YOUTUBE_HOSTS = {"youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com"}
 _SHORT_HOSTS = {"youtu.be", "www.youtu.be"}
 _CHANNEL_PREFIXES = ("/channel/", "/c/", "/user/", "/@")
 MAX_URL_LENGTH = 2048
+
+
+def _param(query: dict[str, list[str]], name: str) -> str | None:
+    """網址參數的第一個值；去掉前後空白與換行（例如網址結尾多了「%0A」）。"""
+    return query.get(name, [""])[0].strip() or None
 
 
 def _check_video_id(value: str | None) -> str:
@@ -151,7 +156,7 @@ def parse_url(raw: str) -> ParsedUrl:
 
     if host in _SHORT_HOSTS:
         video_id = _check_video_id(path.strip("/").split("/")[0] or None)
-        list_id = query.get("list", [None])[0]
+        list_id = _param(query, "list")
         if list_id and _PLAYLIST_ID.match(list_id):
             return ParsedUrl(raw.strip(), UrlKind.VIDEO_IN_PLAYLIST, video_id, list_id)
         return ParsedUrl(raw.strip(), UrlKind.VIDEO, video_id)  # list 參數無法辨識時仍可下載這支影片
@@ -159,12 +164,12 @@ def parse_url(raw: str) -> ParsedUrl:
     if host not in _YOUTUBE_HOSTS:
         raise UrlParseError(f"不支援的網站：{host}（僅支援 YouTube 網址）")
 
-    list_id = query.get("list", [None])[0]
+    list_id = _param(query, "list")
     if path.startswith("/shorts/"):
         video_id = _check_video_id(path[len("/shorts/"):].strip("/").split("/")[0] or None)
         return ParsedUrl(raw.strip(), UrlKind.SHORTS, video_id)
     if path in ("/watch", "/watch/"):
-        video_id = _check_video_id(query.get("v", [None])[0])
+        video_id = _check_video_id(_param(query, "v"))
         if list_id and _PLAYLIST_ID.match(list_id):
             return ParsedUrl(raw.strip(), UrlKind.VIDEO_IN_PLAYLIST, video_id, list_id)
         return ParsedUrl(raw.strip(), UrlKind.VIDEO, video_id)  # list 參數無法辨識時仍可下載這支影片
@@ -183,7 +188,8 @@ def parse_url(raw: str) -> ParsedUrl:
     raise UrlParseError("無法辨識的 YouTube 網址（需為影片、Shorts 或播放清單）")
 
 
-_URL_IN_TEXT = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://[\x21-\x7e]+")
+# 通訊協定名稱限制長度：不限制時，一大段沒有空白的文字（例如複製圖片的 base64）會讓比對時間以平方成長、視窗卡住
+_URL_IN_TEXT = re.compile(r"[A-Za-z][A-Za-z0-9+.-]{0,30}://[\x21-\x7e]+")
 _URL_TRAILING = ".,;:!?)]}>'\""  # 句子結尾或括號，不會是 YouTube 網址的最後一個字元
 _DOMAIN_LIKE = re.compile(r"^[A-Za-z0-9.-]+\.[A-Za-z]{2,}(/|$)")
 

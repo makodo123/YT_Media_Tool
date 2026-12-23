@@ -88,7 +88,7 @@ def main(argv: list[str] | None = None) -> int:
         QMessageBox.warning(None, APP_DISPLAY_NAME, "YT Media Tool 已在執行中。")
         return 1
 
-    paths.clear_private_temp()  # 上次異常結束留下的 cookies.txt 副本等
+    paths.use_private_temp()  # 清除上次異常結束留下的 cookies.txt 副本等
     try:
         try:
             ctx = create_context(start_paused=True)
@@ -132,12 +132,14 @@ def main(argv: list[str] | None = None) -> int:
             # 啟動後稍候再檢查，不影響開啟速度；只在實際啟動程式時執行（不在測試或 smoke test 中連網）
             QTimer.singleShot(3000, window.check_for_updates)
     code = app.exec()
+    own_temp = list(paths.private_temp_dir().iterdir())  # 解除鎖定前先記下：之後可能已有重新開啟的程式在使用
     lock.unlock()
     log.info("程式結束，代碼 %s", code)
     if not QThreadPool.globalInstance().waitForDone(1500):
         # 例如正在讀取播放清單、檢查新版本時關閉：Qt 會等背景工作做完（網路逾時可能好幾分鐘）才讓程序結束，
         # 期間工作管理員仍看得到程式、安裝程式也會以為還在執行。資料已在關閉視窗時存好，直接結束
         log.info("背景工作尚未完成，直接結束程序")
+        paths.clear_private_temp(own_temp)  # os._exit 不會執行背景工作的清理：登入資訊的副本在這裡刪除
         logging.shutdown()
         os._exit(code)
     return code

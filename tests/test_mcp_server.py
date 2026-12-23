@@ -214,3 +214,26 @@ def test_deeply_nested_json_does_not_stop_server(tmp_path):
     McpServer(tmp_path / "none.sqlite3").serve(io.BytesIO(b"[" * 200_000 + b"\n" + ping), out)
     replies = out.getvalue().splitlines()
     assert b"Parse error" in replies[0] and b'"result"' in replies[-1]
+
+
+def test_server_survives_incomplete_characters(tmp_path):
+    """AI 助理送來被截成一半的表情符號時，伺服器不可結束（之後的要求會全部失敗）。"""
+    import io
+    import json
+
+    from yt_media_tool.mcp_server import McpServer
+
+    lines = [b'{"jsonrpc":"2.0","id":"\\ud83d","method":"ping"}', b'{"jsonrpc":"2.0","id":2,"method":"\\ud83d"}',
+             b'{"jsonrpc":"2.0","id":3,"method":"ping"}']
+    out = io.BytesIO()
+    McpServer(tmp_path / "none.sqlite3").serve(io.BytesIO(b"\n".join(lines) + b"\n"), out)
+    assert [json.loads(line)["id"] for line in out.getvalue().splitlines()] == ["\ud83d", 2, 3]
+
+
+def test_client_name_cannot_forge_log_lines(tmp_path):
+    from yt_media_tool.mcp_server import McpServer
+
+    server = McpServer(tmp_path / "none.sqlite3")
+    server.handle({"jsonrpc": "2.0", "id": 1, "method": "initialize",
+                   "params": {"clientInfo": {"name": "Claude\n2026-01-01 [INFO] forged\u202e"}}})
+    assert server.client_name == "Claude 2026-01-01 [INFO] forged"

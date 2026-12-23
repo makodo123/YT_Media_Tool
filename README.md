@@ -407,7 +407,7 @@ scripts\build_installer.bat
   （SHA256 相符才保存）原封不動放到本儲存庫的 `ffmpeg-mirror` 分支；原始網址失效時，`fetch_ffmpeg.ps1` 改從 manifest 的
   `mirror_url` 下載，一樣核對 SHA256，所以 CI 與發布不會因來源被刪除而中斷。
 - 要換新版本時，用 `.github/workflows/ffmpeg-candidates.yml` 比較候選建置與交叉核對檢查碼，再更新 manifest。
-- 離線建置：`scripts\fetch_ffmpeg.ps1 -ZipPath D:\ffmpeg-n9.1-7-gb19b76de55-win64-lgpl-shared-9.1.zip`
+- 離線建置：`scripts\fetch_ffmpeg.ps1 -ZipPath D:\ffmpeg-n9.1-55-g7b14643730-win64-lgpl-shared-9.1.zip`
 - 授權與原始碼取得方式請見 `THIRD_PARTY_NOTICES.md`。
 
 #### FFmpeg 尋找順序

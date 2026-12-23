@@ -184,3 +184,25 @@ def test_malformed_urls_are_reported_not_raised(text):
     assert [p.video_id for p in result.valid] == ["dQw4w9WgXcQ"]
     with pytest.raises(UrlParseError):
         parse_channel_url(text)
+
+
+def test_encoded_newline_after_id_is_removed():
+    """「$」會接受結尾的換行：影片 ID 不可夾帶換行字元，也不可因此被當成另一部影片。"""
+    from yt_media_tool.core.url_parser import parse_urls
+
+    result = parse_urls("https://www.youtube.com/watch?v=dQw4w9WgXcQ%0A https://youtu.be/dQw4w9WgXcQ "
+                        "https://www.youtube.com/playlist?list=PLabcdef%0A")
+    assert [p.normalized for p in result.valid] == ["https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+                                                    "https://www.youtube.com/playlist?list=PLabcdef"]
+    assert len(result.duplicates) == 1
+
+
+def test_long_text_without_spaces_is_parsed_quickly():
+    """複製圖片的 base64 等長文字後切回程式，視窗不可卡住（原本 95 KB 要 6 秒）。"""
+    import time
+
+    from yt_media_tool.core.url_parser import parse_urls
+
+    started = time.perf_counter()
+    result = parse_urls("a" * 100_000 + " https://youtu.be/dQw4w9WgXcQ")
+    assert time.perf_counter() - started < 1 and len(result.valid) == 1

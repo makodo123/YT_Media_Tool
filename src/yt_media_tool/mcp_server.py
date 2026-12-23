@@ -150,7 +150,7 @@ def take_inbox() -> list[dict[str, Any]]:
             fmt = data.get("format") if data.get("format") in ("mp4", "mp3") else None
             quality = data.get("quality") if isinstance(data.get("quality"), str) else None
             client = data.get("client") if isinstance(data.get("client"), str) else ""
-            requests.append({"urls": urls, "format": fmt, "quality": quality, "client": client[:60]})
+            requests.append({"urls": urls, "format": fmt, "quality": quality, "client": _one_line(client)})
     for leftover in folder.glob("*.tmp"):  # 寫入中斷留下的暫存檔
         try:
             if leftover.stat().st_mtime < time.time() - 60:
@@ -158,6 +158,11 @@ def take_inbox() -> list[dict[str, Any]]:
         except OSError:
             pass
     return requests
+
+
+def _one_line(text: str, limit: int = 60) -> str:
+    """用戶端提供的名稱等文字：換行與控制字元換成空白，避免偽造記錄檔內容或弄亂狀態列。"""
+    return " ".join("".join(ch if ch.isprintable() else " " for ch in text[:1000]).split())[:limit]
 
 
 def valid_quality(media_format: Any, quality: Any) -> str | None:
@@ -321,7 +326,7 @@ class McpServer:
                 return _result(msg_id, {method.split("/")[0]: []})
             return _error(msg_id, -32601, f"Method not found: {method}")
         except Exception:  # 任何意外都回應錯誤，不讓伺服器結束
-            log.exception("處理 MCP 請求失敗：%s", method)
+            log.exception("處理 MCP 請求失敗：%s", _one_line(method))
             return _error(msg_id, -32603, "Internal error")
 
     def _initialize(self, params: dict[str, Any]) -> dict[str, Any]:
@@ -329,7 +334,7 @@ class McpServer:
         version = requested if requested in SUPPORTED_PROTOCOLS else SUPPORTED_PROTOCOLS[0]
         info = params.get("clientInfo")
         if isinstance(info, dict) and isinstance(info.get("name"), str):
-            self.client_name = info["name"][:60]
+            self.client_name = _one_line(info["name"])
         log.info("MCP 用戶端連線：%s（協定 %s）", self.client_name or "未知", version)
         return {
             "protocolVersion": version,
@@ -391,8 +396,15 @@ class McpServer:
                     else:
                         response = self.handle(message)
             if response is not None:
-                writer.write(json.dumps(response, ensure_ascii=False).encode("utf-8") + b"\n")
+                writer.write(_encode(response) + b"\n")
                 writer.flush()
+
+
+def _encode(response: Any) -> bytes:
+    try:
+        return json.dumps(response, ensure_ascii=False).encode("utf-8")
+    except UnicodeEncodeError:  # 用戶端送來不完整的字元（例如被截成一半的表情符號）並原樣回傳：改用 \\uXXXX 表示
+        return json.dumps(response).encode("ascii")
 
 
 def _result(msg_id: Any, result: dict[str, Any]) -> dict[str, Any]:

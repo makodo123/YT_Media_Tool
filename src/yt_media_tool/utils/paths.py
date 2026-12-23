@@ -10,6 +10,7 @@ import os
 import re
 import shutil
 import sys
+import tempfile
 import threading
 from pathlib import Path
 
@@ -89,10 +90,28 @@ def private_temp_dir() -> Path:
     return path
 
 
-def clear_private_temp() -> int:
-    """啟動時清除上次異常結束留下的私有暫存資料（例如 cookies.txt 副本）；回傳清除的項目數。"""
+_LEGACY_TEMP_NAME = re.compile(r"ytmt_(playlist|info)_[a-z0-9_]{8}")
+
+
+def use_private_temp() -> None:
+    """啟動時呼叫：清除上次留下的私有暫存資料，並讓本程式（含 yt-dlp）的暫存檔都放進私有暫存資料夾。
+
+    yt-dlp 讀取 Firefox 登入資訊時，會把 Firefox 的 cookies 資料庫複製到系統暫存資料夾；讀取途中程式被結束時，
+    副本會一直留在那裡。改放在私有暫存資料夾，下次啟動時就能清除。
+    """
+    clear_private_temp()
+    try:  # v2.12.4 以前讀取播放清單時的 cookies.txt 副本放在系統暫存資料夾，可能留有來不及刪除的
+        clear_private_temp([item for item in Path(tempfile.gettempdir()).iterdir()
+                            if _LEGACY_TEMP_NAME.fullmatch(item.name)])
+    except OSError:
+        pass
+    tempfile.tempdir = str(private_temp_dir())
+
+
+def clear_private_temp(items: list[Path] | None = None) -> int:
+    """清除上次異常結束留下的私有暫存資料（例如 cookies.txt 副本）；回傳清除的項目數。items：只清除這些項目。"""
     removed = 0
-    for item in private_temp_dir().iterdir():
+    for item in list(private_temp_dir().iterdir()) if items is None else items:
         try:
             if item.is_dir() and not item.is_symlink():
                 shutil.rmtree(item)

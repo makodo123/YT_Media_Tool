@@ -1,6 +1,6 @@
 # YT Media Tool 交接文件
 
-> 更新時間：2026-12-22（正式版 v2.12.4，使用者確認安裝無誤；目前沒有進行中的開發）｜儲存庫：https://github.com/makodo123/YT_Media_Tool （分支 `main`，最新 commit 見 `git log`）
+> 更新時間：2026-12-23（v2.12.5 安全審查修正已推送，等待 CI 與發布 v2.12.5-beta.1）｜儲存庫：https://github.com/makodo123/YT_Media_Tool （分支 `main`，最新 commit 見 `git log`）
 > 使用者以**繁體中文**溝通，請全程使用繁體中文回覆，說明技術選項時用淺白比喻（使用者偏好見附錄 A）。
 
 本文件分五大項：**1. 任務目標**、**2. 已完成的內容與修改的檔案**、**3. 關鍵決定與原因**、
@@ -152,6 +152,19 @@ v2.8.1 改善自動更新的使用體驗：GitHub 查詢額度用完時改用網
 **使用者決定保留所有 beta 版本，不刪除**；2026-11-30 起改為**正式版發布後自動改成草稿（隱藏）**：`release.yml` 的「隱藏已被正式版取代的預先發行版本」步驟，把版本號不超過正式版的 beta 以 `PATCH draft=true` 改成草稿（檔案保留、只有維護者看得到；比正式版新的 beta 不動；失敗不影響發布）。對已發布的正式版標籤再按一次 Run workflow（例如 `v2.11.1`）會略過打包、只執行隱藏，可用來補隱藏舊的 beta。
 
 ### 2.3 各版改了什麼、改了哪些檔（新 → 舊）
+
+**v2.12.5**（使用者：「開始安全審查」）
+
+| 嚴重度 | 問題 | 處理 |
+|---|---|---|
+| Medium | `extract_playlist` / `_extract_without_download` 的 cookies.txt 副本放在系統 %TEMP%；讀取途中關閉程式時 `app.py` 以 `os._exit` 結束，副本一直留著（與 README 承諾不符） | 改放 `private_temp_dir()`；`paths.use_private_temp()` 啟動時清除（含舊版留在 %TEMP% 的 `ytmt_playlist_*` / `ytmt_info_*`）並把 `tempfile.tempdir` 指到私有暫存（yt-dlp 的 Firefox cookies 資料庫副本也適用）；`os._exit` 前先清除 |
+| Medium | 隨附 FFmpeg 落後 9.1 分支 48 個修正（cafdec、alac、vvc 等邊界檢查） | n9.1-55-g7b14643730（autobuild-2026-12-22-12-44）；checksums.sha256 與實際下載檔相符，GitHub digest 由 ffmpeg-verify 核對 |
+| Low | 長文字（沒有空白）讓 `_URL_IN_TEXT` 以平方時間比對，95 KB 卡住 6 秒 | 通訊協定名稱限 31 字 |
+| Low | MCP：不完整的 surrogate 讓伺服器結束；用戶端名稱可偽造記錄檔內容 | `_encode()`、`_one_line()` |
+| Low | 影片 / 清單 ID 可夾帶 `%0A`（`$` 接受結尾換行） | `\Z` 與 `_param()` |
+| Low | GitHub Actions 只用標籤（發布流程有寫入權限） | 固定到 commit SHA（有測試守著；升級時一起改註解的版本） |
+| 沒有問題 | 命令注入、SQL 注入、路徑穿越、網址偽裝、惡意影音檔（m3u8 / concat / sdp / asx 都沒有連網）、更新檔竄改、git 歷史機密、OSV | |
+| 接受的風險 | yt-dlp 會載入使用者 `%APPDATA%\yt-dlp-plugins` 等位置的外掛（能寫入那裡的程式本來就能以同一使用者執行程式碼；關閉會影響自行安裝外掛的人） | 不變更 |
 
 **v2.12.4**（使用者再次要求全面審查；這輪針對上一輪沒深入測的部分：整理歌名與復原、播放清單檔、AI 助理設定檔、更新下載、MCP 真程序、各對話框、路徑長度、v2.12.3 的取消機制）
 
@@ -679,7 +692,8 @@ THIRD_PARTY_NOTICES.md              第三方授權
 - 2026-12-22：v2.12.2（第二輪全面審查）beta.1 實測無誤後以 `v2.12.2` 發布正式版（release run 50958635389，Latest，sha256 已核對，beta 已自動隱藏），**使用者安裝正式版後確認無誤**。目前沒有進行中的開發。
 - 2026-12-22：使用者要求清理沒用到的小函式。移除 `_escape_outtmpl`、`get_logger`、`unique_output_path`、設定欄位 `playlist_confirm_threshold`（完全沒人用；資料庫中的舊值載入時會略過），以及只有測試在用的包裝 `fetch_latest_version`、`_copy_mcp_command`、`has_playlists`（測試改測實際使用的路徑）。`add_task`、`get_task`、`running_count`、`is_reserved`、`normalized`、`visible_rows` 是測試檢查狀態用的，刻意保留。沒有改版本號、不需要發布。（隨 v2.12.3 一起發布。）
 - 2026-12-22：v2.12.3（轉檔中取消立即停止）beta.1 實測無誤後以 `v2.12.3` 發布正式版（release run 50974719951，Latest，sha256 已核對，beta 已自動隱藏），**使用者安裝正式版後確認無誤**。
-- v2.12.4 正式版已發布（CI 51069665005、release run 51071240840），附件、sha256、Latest 與 beta 隱藏都已核對；README、發行說明已更新，GitHub 簡介、網站與主題標籤由使用者設定完成（已確認）。使用者確認安裝無誤。目前沒有進行中的開發。待辦：Deno 2.9.10 待 PyPI 上架後隨下一版更新。
+- v2.12.4 正式版已發布（CI 51069665005、release run 51071240840），附件、sha256、Latest 與 beta 隱藏都已核對；README、發行說明已更新，GitHub 簡介、網站與主題標籤由使用者設定完成（已確認）。使用者確認安裝無誤。
+- **進行中：v2.12.5（安全審查）已推送，等 Windows CI 通過後請使用者以 tag `v2.12.5-beta.1` 發布**；實測重點：影片 / MP3 / 播放清單下載、檢查程式元件的 FFmpeg 版本。
 - v2.9.0 正式版已發布，使用者實測下載無誤（beta.1 與正式版皆是）。
 - v2.8.2 正式版已發布，使用者實測下載無誤（beta.1 與正式版皆是）。
 - v2.8.1 正式版已發布，使用者從 v2.8.0 **自動更新**到 v2.8.1 成功，實測無誤。
