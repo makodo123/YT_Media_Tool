@@ -477,7 +477,7 @@ YT_Media_Tool/
 ├── tests/                          pytest（單元、GUI、離線整合）
 ├── scripts/                        setup_windows.bat、run_dev.bat、build_exe.bat、build_installer.bat / .py、
 │                                   fetch_ffmpeg.ps1、verify_dist.py、verify_installer.py、make_release_zip.py、
-│                                   ci_run.ps1、junit_annotations.py、make_icon.py
+│                                   ci_run.ps1、junit_annotations.py、stability_check.py、make_icon.py
 ├── packaging/                      yt_media_tool.spec、version_info.txt（範本）、ffmpeg_manifest.json、
 │                                   installer.iss、installer_notice.txt、ChineseTraditional.isl
 ├── .github/workflows/              windows-ci.yml、release.yml、ffmpeg-verify.yml、
@@ -516,4 +516,6 @@ set QT_QPA_PLATFORM=offscreen
 - GitHub Actions（`.github/workflows/windows-ci.yml`）會在 `windows-latest` 上執行 ruff 與完整 pytest（含 FFmpeg 整合測試），
   再以與 Release 相同的流程打包（隨附 FFmpeg 與 Deno）、用發行資料夾中的 FFmpeg 實際轉檔並啟動 EXE，
   接著建立安裝程式並實際安裝 / 啟動 / 解除安裝；產出的 zip 與安裝程式可在該次執行的 Artifacts 下載。
+- `scripts/stability_check.py` 會隨機插入延遲、反覆執行測試（CI 的「測試穩定性」工作），找出偶爾才失敗的測試；
+  失敗時會列出種子，設定環境變數 `YTMT_JITTER_SEED` 並加上 `-p tests.jitter` 即可重現。
 - Windows 實機整合測試清單：[`docs/WINDOWS_INTEGRATION_TESTS.md`](https://github.com/makodo123/YT_Media_Tool/blob/main/docs/WINDOWS_INTEGRATION_TESTS.md)

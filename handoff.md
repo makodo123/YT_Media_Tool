@@ -1,6 +1,6 @@
 # YT Media Tool 交接文件
 
-> 更新時間：2026-12-23（v2.13.0 第一次正式發布因測試時序失敗、沒有發布；已修正測試，等 CI 後重新發布）｜儲存庫：https://github.com/makodo123/YT_Media_Tool （分支 `main`，最新 commit 見 `git log`）
+> 更新時間：2026-12-23（v2.13.0 正式發布兩次都因不穩定的測試中斷、沒有發布；已修正並在 CI 加入穩定性檢查，等 CI 後重新發布）｜儲存庫：https://github.com/makodo123/YT_Media_Tool （分支 `main`，最新 commit 見 `git log`）
 > 使用者以**繁體中文**溝通，請全程使用繁體中文回覆，說明技術選項時用淺白比喻（使用者偏好見附錄 A）。
 
 本文件分五大項：**1. 任務目標**、**2. 已完成的內容與修改的檔案**、**3. 關鍵決定與原因**、
@@ -562,6 +562,7 @@ scripts/
   verify_dist.py                發行資料夾檢查 + 大小報告 + 用隨附 FFmpeg 實際轉 MP3 / MP4
   make_release_zip.py           壓縮 zip 並產生 .sha256
   ci_run.ps1                    CI 執行包裝：失敗時把最後 80 行輸出轉成 GitHub 註解
+  stability_check.py            隨機延遲、反覆執行測試，找出不穩定的測試（CI 使用）
   junit_annotations.py          pytest 失敗 → GitHub 註解（找不到結果檔時略過）
   make_icon.py                  產生 assets/app.ico
 packaging/
@@ -711,7 +712,7 @@ THIRD_PARTY_NOTICES.md              第三方授權
 - 2026-12-22：v2.12.3（轉檔中取消立即停止）beta.1 實測無誤後以 `v2.12.3` 發布正式版（release run 50974719951，Latest，sha256 已核對，beta 已自動隱藏），**使用者安裝正式版後確認無誤**。
 - v2.12.4 正式版已發布（CI 51069665005、release run 51071240840），附件、sha256、Latest 與 beta 隱藏都已核對；README、發行說明已更新，GitHub 簡介、網站與主題標籤由使用者設定完成（已確認）。使用者確認安裝無誤。
 - v2.12.5 正式版已發布（CI 51284678302、release run 51298760075），附件、sha256、Latest 與 beta 隱藏都已核對。使用者確認安裝無誤。
-- **進行中：v2.13.0（三項新功能）已發布 `v2.13.0-beta.1`（3da2b94；CI 51303024627、release run 51305235998），4 個附件與 sha256 已核對，使用者確認安裝沒問題**；第一次發布 `v2.13.0`（run 51353530781）在 pytest 失敗、沒有建立 Release：`test_both_formats_playlist_…` 在任務完成後立刻讀 .m3u8，但清單檔是主視窗收到完成事件後才寫入（程式沒有漏歌）。已改成等內容完整，並修正同樣寫法的 `test_playlist_download_writes_m3u8_in_order`；**程式碼不變**，CI 通過後請使用者重新發布 `v2.13.0`；**寫測試時：由主視窗事件觸發的結果（.m3u8）要等內容，不能只等任務狀態或檔案出現**；待辦（Low，舊問題）：寫 .m3u8 的瞬間檔案被其他程式鎖住時，`on_task_completed` 不會保存該首的檔名，清單檔會少一首，下一版修正；實測重點見 `docs/WINDOWS_INTEGRATION_TESTS.md` 的 C38～C42。
+- **進行中：v2.13.0（三項新功能）已發布 `v2.13.0-beta.1`（3da2b94；CI 51303024627、release run 51305235998），4 個附件與 sha256 已核對，使用者確認安裝沒問題**；第一次發布 `v2.13.0`（run 51353530781）在 pytest 失敗、沒有建立 Release：`test_both_formats_playlist_…` 在任務完成後立刻讀 .m3u8，但清單檔是主視窗收到完成事件後才寫入（程式沒有漏歌）。已改成等內容完整，並修正同樣寫法的 `test_playlist_download_writes_m3u8_in_order`；第二次發布（run 51356861103）在 `test_state_is_persisted_and_restored` 失敗：舊佇列還在寫入同一個資料庫，與程式無關，已修正；並新增 `tests/jitter.py`（隨機延遲外掛）與 `scripts/stability_check.py`，windows-ci 多一個「測試穩定性」工作（發布前要看它也通過）；**程式碼不變**，CI 通過後請使用者重新發布 `v2.13.0`；**寫測試時：由主視窗事件觸發的結果（.m3u8）要等內容，不能只等任務狀態或檔案出現**；待辦（Low，舊問題）：寫 .m3u8 的瞬間檔案被其他程式鎖住時，`on_task_completed` 不會保存該首的檔名，清單檔會少一首，下一版修正；實測重點見 `docs/WINDOWS_INTEGRATION_TESTS.md` 的 C38～C42。
 - v2.9.0 正式版已發布，使用者實測下載無誤（beta.1 與正式版皆是）。
 - v2.8.2 正式版已發布，使用者實測下載無誤（beta.1 與正式版皆是）。
 - v2.8.1 正式版已發布，使用者從 v2.8.0 **自動更新**到 v2.8.1 成功，實測無誤。

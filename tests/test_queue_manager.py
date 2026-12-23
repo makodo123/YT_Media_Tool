@@ -172,7 +172,10 @@ def test_state_is_persisted_and_restored(db, fake_downloader, spec_factory):
     queue = QueueManager(db, fake_downloader)
     done, running, waiting = queue.add_tasks([spec_factory(URL_A), spec_factory(BLOCK_1), spec_factory(URL_B)])
     assert wait_until(lambda: queue.get(running.id).status is TaskStatus.DOWNLOADING)
-    # 模擬程式異常結束：資料庫中留下「下載中」狀態
+    # 模擬程式異常結束：資料庫中留下「下載中」狀態，而且舊程式不會再寫入
+    # （沒有停止寫入時，舊佇列的工作執行緒偶爾會在恢復之後又寫回「下載中」）
+    with queue._lock:
+        queue._closed = True
     assert db.get_task(running.id).status is TaskStatus.DOWNLOADING
 
     restored_queue = QueueManager(db, fake_downloader, paused=True)
