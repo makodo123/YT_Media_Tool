@@ -1,6 +1,6 @@
 # YT Media Tool 交接文件
 
-> 更新時間：2026-12-24（正式版 v2.13.0，使用者確認安裝無誤；目前沒有進行中的開發）｜儲存庫：https://github.com/makodo123/YT_Media_Tool （分支 `main`，最新 commit 見 `git log`）
+> 更新時間：2026-12-24（正式版 v2.13.0，使用者確認安裝無誤；README 已補齊新功能說明；目前沒有進行中的開發）｜儲存庫：https://github.com/makodo123/YT_Media_Tool （分支 `main`，最新 commit 見 `git log`）
 > 使用者以**繁體中文**溝通，請全程使用繁體中文回覆，說明技術選項時用淺白比喻（使用者偏好見附錄 A）。
 
 本文件分五大項：**1. 任務目標**、**2. 已完成的內容與修改的檔案**、**3. 關鍵決定與原因**、
@@ -716,6 +716,7 @@ THIRD_PARTY_NOTICES.md              第三方授權
 - v2.12.5 正式版已發布（CI 51284678302、release run 51298760075），附件、sha256、Latest 與 beta 隱藏都已核對。使用者確認安裝無誤。
 - v2.13.0 正式版已發布（CI 51359764572、release run 51362802089），附件、sha256、Latest 與 beta 隱藏都已核對。使用者確認安裝無誤。目前沒有進行中的開發。
 - 前兩次發布（run 51353530781、51356861103）在 pytest 失敗、沒有建立 Release，都是測試時序問題，與程式無關：①任務完成後立刻讀 .m3u8（清單檔是主視窗收到完成事件後才寫入）；②模擬異常結束時舊佇列仍在寫入同一個資料庫。**教訓：發布失敗時不要只修出錯的那一個就請使用者重按，先用 `scripts/stability_check.py` 找齊；寫測試時，由主視窗事件觸發的結果要等內容完整。** windows-ci 的「測試穩定性」工作也要通過才請使用者發布。
+- **待辦（下一版改善）**：清單中的歌全部下載過時，選歌視窗勾選 0 部、「加入」按鈕停用，播放清單就不會被記住（README 已說明目前的做法）。可考慮：選歌視窗開啟後按「加入」以外，也提供「只記住清單」，或讀取清單時就記住。
 - **待辦（Low，舊問題，下一版修正）**：寫 .m3u8 的瞬間檔案被其他程式（播放器、防毒）鎖住時，`PlaylistFileStore.on_task_completed` 只在寫入成功時才保存，該首的檔名會遺失，清單檔少一首（音樂檔不受影響）。做法：不論寫入是否成功都保存批次；第一次建立就失敗時把 `m3u` 改回空字串（避免之後覆蓋使用者的同名檔）。
 - v2.9.0 正式版已發布，使用者實測下載無誤（beta.1 與正式版皆是）。
 - v2.8.2 正式版已發布，使用者實測下載無誤（beta.1 與正式版皆是）。
@@ -748,6 +749,7 @@ THIRD_PARTY_NOTICES.md              第三方授權
 2. 同步更新版本號：`src/yt_media_tool/__init__.py`、`scripts/build_exe.bat` 的 `VERSION`、`pyproject.toml`
    （`tests/test_release_config.py` 會檢查三者一致；EXE 與安裝程式版本自動取 `__init__.py`）。修正升 patch、新功能升 minor。
 3. 在 `docs/RELEASE_NOTES.md`（Release 頁面內容來源）的「## 最近更新」**最上面加上 `### vX.Y.Z` 與這一版的白話說明**（`tests/test_release_config.py::test_release_notes_describe_current_version` 會檢查；只保留最近幾版）；同時更新 README 與 `docs/WINDOWS_INTEGRATION_TESTS.md`。
+   **README 與 GitHub 簡介每次有新功能都要更新（使用者 2026-12-24 交代「記得要更新」）**：README 要通讀（開頭介紹、功能表、AI 助理、常見問題、已知限制），不能只加功能表；README 會附在安裝包中，要在發布前改好。GitHub 簡介（About）本環境沒有權限修改，要主動給使用者 `gh repo edit` 指令。
    （2026-11-18 使用者發現 v2.9.1～v2.9.3 的 Release 頁面都沒寫改了什麼，才加上這一段；這三個舊 Release 的頁面需使用者自行在 GitHub 編輯補上。）
 4. 推送到 `main`（本環境的工作分支也一併推送），等該 commit 的 Windows CI 兩個工作（測試；打包 EXE 與安裝程式）都 success。
 5. 請使用者開 https://github.com/makodo123/YT_Media_Tool/actions/workflows/release.yml → Run workflow，
