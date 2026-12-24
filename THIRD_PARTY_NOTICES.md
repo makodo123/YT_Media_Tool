@@ -5,7 +5,7 @@ YT Media Tool 本身以 Apache License 2.0 授權（見專案根目錄 `LICENSE`
 
 | 元件 | 版本 | 用途 | 授權 | 來源 |
 |---|---|---|---|---|
-| Python | 3.12 | 執行環境（由 PyInstaller 隨附） | PSF License | https://www.python.org/ |
+| Python | 3.14.11 | 執行環境（由 PyInstaller 隨附） | PSF License | https://www.python.org/ |
 | PySide6 / Qt | 6.12.1 | 桌面 GUI | LGPL-3.0（動態連結，使用者可替換 `_internal` 中的 Qt 函式庫） | https://www.qt.io/qt-for-python ・ 原始碼：https://code.qt.io/ |
 | yt-dlp | 2026.12.12 | 影片資訊取得與下載 | Unlicense | https://github.com/yt-dlp/yt-dlp |
 | yt-dlp-ejs | 0.9.0 | yt-dlp 處理 YouTube 所需的 JavaScript 元件 | Unlicense（詳見套件內授權檔） | https://github.com/yt-dlp/ejs |

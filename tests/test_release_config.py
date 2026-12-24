@@ -197,3 +197,40 @@ def test_theme_images_are_packaged():
     spec = (root / "packaging" / "yt_media_tool.spec").read_text(encoding="utf-8")
     assert images == {"check.png", "arrow_down.png"}
     assert all((root / "assets" / name).is_file() and f'"{name}"' in spec for name in images)
+
+
+def test_python_version_has_one_source():
+    """Python（含 OpenSSL）會隨附在發行檔：各處的版本必須與 .python-version 相同。"""
+    import re
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    pinned = (root / ".python-version").read_text(encoding="utf-8").strip()
+    series = pinned.rsplit(".", 1)[0]
+    assert re.fullmatch(r"3\.\d+\.\d+", pinned)
+    assert f"| Python | {pinned} |" in (root / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
+    assert f'requires-python = ">={series},' in (root / "pyproject.toml").read_text(encoding="utf-8")
+    assert f"--python-version {series} " in (root / "requirements-lock.txt").read_text(encoding="utf-8")
+    assert f"py -{series} " in (root / "scripts" / "setup_windows.bat").read_text(encoding="utf-8")
+    for workflow in (root / ".github" / "workflows").glob("*.yml"):
+        text = workflow.read_text(encoding="utf-8")
+        assert text.count("actions/setup-python@") == text.count("python-version-file: .python-version"), workflow.name
+
+
+def test_component_check_detects_discontinued_python():
+    """某系列不再提供 Windows 版本時要提醒（3.12 停在 3.12.10，v2.14.0 以前因此隨附過時的 OpenSSL）。"""
+    import importlib.util
+    from pathlib import Path
+
+    path = Path(__file__).resolve().parents[1] / "scripts" / "check_components.py"
+    spec = importlib.util.spec_from_file_location("check_components", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+
+    def release(version, *platforms):
+        return {"version": version, "stable": True, "files": [{"platform": p, "arch": "x64"} for p in platforms]}
+
+    old = [release("3.12.16", "linux"), release("3.12.10", "linux", "win32"), release("3.12.9", "win32")]
+    assert "停止提供 Windows 版本" in module.python_problems("3.12.10", old)[0]
+    assert module.python_problems("3.14.11", [release("3.14.11", "linux", "win32")]) == []
+    assert "有新版 3.14.12" in module.python_problems("3.14.11", [release("3.14.12", "linux", "win32")])[0]

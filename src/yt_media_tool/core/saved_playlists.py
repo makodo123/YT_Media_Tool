@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Iterable
 from dataclasses import asdict, dataclass, field
 from typing import Any
@@ -23,6 +24,9 @@ SETTING_KEY = "playlists.saved"
 MAX_SAVED = 100
 MAX_SEEN = 2000  # 每個清單最多記住幾部看過的影片
 UNAVAILABLE_TITLES = {"[Private video]", "[Deleted video]"}  # 清單中已無法觀看的影片，不算新歌
+
+
+_PLAYLIST_ID = re.compile(r"[A-Za-z0-9_-]{2,64}")
 
 
 def is_mix(playlist_id: str) -> bool:
@@ -72,6 +76,8 @@ def _parse(item: Any) -> SavedPlaylist | None:
     if not isinstance(item, dict):
         return None
     texts = [item.get(name) for name in ("playlist_id", "title", "folder")]
+    if not isinstance(texts[0], str) or not _PLAYLIST_ID.fullmatch(texts[0]):
+        return None  # 會組成網址：只接受清單 ID 的字元
     formats, seen, checked = item.get("formats"), item.get("seen"), item.get("checked_at")
     if not all(isinstance(t, str) and t for t in texts) or not isinstance(formats, list) or not formats:
         return None

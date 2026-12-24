@@ -170,7 +170,7 @@ def test_claude_code_command_quotes_paths_with_spaces():
 
 
 @pytest.mark.parametrize("text,ok", [('{"mcpServers": null, "a": 1}', True), ('{"a": "\\ud83d"}', False),
-                                     ('{"a": ' + "[" * 5000 + "]" * 5000 + "}", False)])
+                                     ('{"a": ' + "[" * 200_000 + "]" * 200_000 + "}", False)])
 def test_unusual_claude_config_is_handled(tmp_path, text, ok):
     """mcpServers 為 null、含無法儲存的字元或結構過深：正常加入或說明原因，不可沒有反應；原檔不可損壞。"""
     path = tmp_path / "claude_desktop_config.json"

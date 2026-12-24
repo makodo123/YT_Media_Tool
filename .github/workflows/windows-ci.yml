@@ -22,7 +22,7 @@ env:
 
 jobs:
   test:
-    name: 測試（Windows / Python 3.12）
+    name: 測試（Windows / Python 3.14）
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
@@ -32,7 +32,7 @@ jobs:
 
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1  # v6.3.0
         with:
-          python-version: "3.12"
+          python-version-file: .python-version
           cache: pip
           cache-dependency-path: requirements*.txt
 
@@ -75,7 +75,7 @@ jobs:
 
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1  # v6.3.0
         with:
-          python-version: "3.12"
+          python-version-file: .python-version
           cache: pip
           cache-dependency-path: requirements*.txt
 
@@ -99,7 +99,7 @@ jobs:
 
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1  # v6.3.0
         with:
-          python-version: "3.12"
+          python-version-file: .python-version
           cache: pip
           cache-dependency-path: requirements*.txt
 

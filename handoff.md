@@ -1,6 +1,6 @@
 # YT Media Tool 交接文件
 
-> 更新時間：2026-12-24（正式版 v2.14.0，使用者確認安裝無誤；目前沒有進行中的開發）｜儲存庫：https://github.com/makodo123/YT_Media_Tool （分支 `main`，最新 commit 見 `git log`）
+> 更新時間：2026-12-25（v2.14.1 安全性更新已推送，等待 CI 與發布 v2.14.1-beta.1）｜儲存庫：https://github.com/makodo123/YT_Media_Tool （分支 `main`，最新 commit 見 `git log`）
 > 使用者以**繁體中文**溝通，請全程使用繁體中文回覆，說明技術選項時用淺白比喻（使用者偏好見附錄 A）。
 
 本文件分五大項：**1. 任務目標**、**2. 已完成的內容與修改的檔案**、**3. 關鍵決定與原因**、
@@ -15,7 +15,7 @@
 - YouTube 單一 / 多網址批次下載；MP4（720p / 1080p / 最高可用解析度）與 MP3（128 / 192 / 320 kbps）
 - 下載佇列：即時進度、速度、剩餘時間、單筆 / 全部取消、失敗重試、清除已完成、重開程式恢復未完成任務、並行 1–3 筆
 - FFmpeg 合併與轉檔，SQLite 保存佇列 / 歷史 / 設定，PyInstaller one-folder EXE ＋ Inno Setup 安裝程式
-- 技術：Python 3.12、PySide6、yt-dlp（Python API）、FFmpeg / FFprobe、SQLite、PyInstaller、Inno Setup、pytest
+- 技術：Python 3.14（版本見 `.python-version`）、PySide6、yt-dlp（Python API）、FFmpeg / FFprobe、SQLite、PyInstaller、Inno Setup、pytest
 - **限制（原始規格，不可違反）**：只下載有權利或獲授權的內容；**不得實作 DRM 或存取限制規避**；
   不得把使用者輸入拼成 shell 指令；資料寫在 `%LOCALAPPDATA%\YT_Media_Tool`，不可寫入程式目錄；同名檔案不可覆蓋。
 - 原始需求規格的完整內容在第一次對話中；README.md 的「功能」（四張表：下載、歌名與檔案整理、下載佇列與紀錄、更新與設定）涵蓋全部功能（含後續新增）。
@@ -164,6 +164,15 @@ v2.8.1 改善自動更新的使用體驗：GitHub 查詢額度用完時改用網
 **使用者決定保留所有 beta 版本，不刪除**；2026-11-30 起改為**正式版發布後自動改成草稿（隱藏）**：`release.yml` 的「隱藏已被正式版取代的預先發行版本」步驟，把版本號不超過正式版的 beta 以 `PATCH draft=true` 改成草稿（檔案保留、只有維護者看得到；比正式版新的 beta 不動；失敗不影響發布）。對已發布的正式版標籤再按一次 Run workflow（例如 `v2.11.1`）會略過打包、只執行隱藏，可用來補隱藏舊的 beta。
 
 ### 2.3 各版改了什麼、改了哪些檔（新 → 舊）
+
+**v2.14.1**（使用者：「再做一次安全審核」）
+
+| 嚴重度 | 問題 | 處理 |
+|---|---|---|
+| Medium | 隨附的 Python 是 3.12.10、OpenSSL 3.0.16（2025-02）：Python 3.12 之後只出原始碼，沒有 Windows 版本，修正已到 3.12.16；OpenSSL 之後有 42 個漏洞（High 3 個都在 DTLS / CMS / PKCS7，本程式沒用到）。**之前的審查只比對 PyPI 套件，漏了 Python 本身** | 改用 Python 3.14.11；版本集中在 `.python-version`（CI、發布都讀它），`verify_dist.py` 檢查並在 CI 註記印出隨附的 Python / OpenSSL 版本 |
+| 流程 | 每次手動比對容易漏 | 新增 `scripts/check_components.py`：Python（含「該系列已沒有 Windows 版本」）、PyPI、OSV |
+| Low（預防） | 資料庫中的播放清單 ID 未驗證就組成網址 | `saved_playlists._parse` 只接受清單 ID 字元 |
+| 沒有問題 | 新功能：18 種惡意清單名稱都存不到下載資料夾以外、文字不會被當成 HTML、竄改的設定不會當掉；實際發布的 zip 沒有機密、資料庫、測試檔；FFmpeg 之後只有零星修正 | |
 
 **v2.14.0**（使用者：「你看看軟體介面或排版有需要優化或調整的地方」；先做試作版給前後對照圖，使用者四項都選）
 
@@ -540,7 +549,7 @@ v2.8.1 改善自動更新的使用體驗：GitHub 查詢額度用完時改用網
 
 ```
 main.py                         啟動檔（開發與 PyInstaller 共用）
-requirements.txt / -dev.txt     全部固定版本（已確認皆有 win_amd64 / py3.12 wheel）
+requirements.txt / -dev.txt     全部固定版本（已確認皆有 win_amd64 / py3.14 wheel）
 pyproject.toml                  套件資訊、版本號、pytest、ruff 設定（Apache-2.0）
 src/yt_media_tool/
   __init__.py                   __version__（版本號唯一來源；EXE / 安裝程式自動取用）
@@ -743,7 +752,8 @@ THIRD_PARTY_NOTICES.md              第三方授權
 - v2.13.0 正式版已發布（CI 51359764572、release run 51362802089），附件、sha256、Latest 與 beta 隱藏都已核對。使用者確認安裝無誤。目前沒有進行中的開發。
 - 前兩次發布（run 51353530781、51356861103）在 pytest 失敗、沒有建立 Release，都是測試時序問題，與程式無關：①任務完成後立刻讀 .m3u8（清單檔是主視窗收到完成事件後才寫入）；②模擬異常結束時舊佇列仍在寫入同一個資料庫。**教訓：發布失敗時不要只修出錯的那一個就請使用者重按，先用 `scripts/stability_check.py` 找齊；寫測試時，由主視窗事件觸發的結果要等內容完整。** windows-ci 的「測試穩定性」工作也要通過才請使用者發布。
 - v2.13.1 正式版已發布（CI 51588495703、release run 51596727412），附件、sha256、Latest 與 beta 隱藏都已核對。使用者確認安裝無誤。
-- v2.14.0 正式版已發布（CI 51604006710、release run 51687613772），附件、sha256、Latest 與 beta 隱藏都已核對。使用者確認安裝無誤。目前沒有進行中的開發，也沒有待辦的已知問題。
+- v2.14.0 正式版已發布（CI 51604006710、release run 51687613772），附件、sha256、Latest 與 beta 隱藏都已核對。使用者確認安裝無誤。
+- **進行中：v2.14.1（安全性更新，換 Python 3.14）已推送，等 Windows CI 通過後請使用者以 tag `v2.14.1-beta.1` 發布**；實測重點：從 v2.14.0 直接安裝覆蓋、影片 / MP3 / 播放清單下載、本機轉檔、AI 助理（有使用的話）。
 - v2.9.0 正式版已發布，使用者實測下載無誤（beta.1 與正式版皆是）。
 - v2.8.2 正式版已發布，使用者實測下載無誤（beta.1 與正式版皆是）。
 - v2.8.1 正式版已發布，使用者從 v2.8.0 **自動更新**到 v2.8.1 成功，實測無誤。
@@ -770,7 +780,8 @@ THIRD_PARTY_NOTICES.md              第三方授權
 
 ### 發布新版本的流程
 
-0. **先檢查 yt-dlp 是否最新**（見第 5 節「流程習慣」的指令）：PyPI 上 `yt-dlp` / `yt-dlp-ejs` 比 `requirements.txt` 新，就一併更新（兩者版本要相符：`yt_dlp.extractor.youtube.jsc._builtin.vendor.VERSION` 等於 yt-dlp-ejs 版本），並看 Changelog 的 **youtube** 段落有沒有修正。
+0. **先執行 `python scripts/check_components.py`**：一次檢查 Python（與隨附的 OpenSSL）、所有 PyPI 套件與 OSV 漏洞。FFmpeg 另外看 release/9.1 分支。
+   **檢查 yt-dlp 是否最新**（見第 5 節「流程習慣」的指令）：PyPI 上 `yt-dlp` / `yt-dlp-ejs` 比 `requirements.txt` 新，就一併更新（兩者版本要相符：`yt_dlp.extractor.youtube.jsc._builtin.vendor.VERSION` 等於 yt-dlp-ejs 版本），並看 Changelog 的 **youtube** 段落有沒有修正。
 1. 修改程式並補測試；本機跑完整測試數次與 ruff（見第 5 節「流程習慣」）。
 2. 同步更新版本號：`src/yt_media_tool/__init__.py`、`scripts/build_exe.bat` 的 `VERSION`、`pyproject.toml`
    （`tests/test_release_config.py` 會檢查三者一致；EXE 與安裝程式版本自動取 `__init__.py`）。修正升 patch、新功能升 minor。
@@ -923,7 +934,7 @@ THIRD_PARTY_NOTICES.md              第三方授權
 
 ```bash
 # 開發環境（新環境需重建）
-python3.12 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
+python3.14 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
 # GUI 測試需要：
 apt-get install -y libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3 fonts-noto-cjk
 

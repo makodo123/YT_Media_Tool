@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import os
+import ssl
 import subprocess
 import sys
 import tempfile
@@ -84,7 +85,16 @@ def main(argv: list[str]) -> int:
     dist = Path(args[0]) if args else ROOT / "dist" / "YT_Media_Tool"
     suffix = ".exe" if sys.platform.startswith("win") else ""
     internal = dist / "_internal"
+    pinned = (ROOT / ".python-version").read_text(encoding="utf-8").strip()
+    python = ".".join(map(str, sys.version_info[:3]))
+    runtime = f"Python {python}、{ssl.OPENSSL_VERSION}"  # 建置用的 Python 會原封不動放進發行檔
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        print(f"::notice title=隨附的 Python 與 OpenSSL::{runtime}")
+    library = f"python{sys.version_info.major}{sys.version_info.minor}.dll"
     checks: list[tuple[str, bool]] = [
+        (f"{runtime}（不可比 .python-version 的 {pinned} 舊）",
+         sys.version_info[:3] >= tuple(map(int, pinned.split(".")))),
+        ("Python 執行環境", not sys.platform.startswith("win") or (internal / library).is_file()),
         (f"主程式 YT_Media_Tool{suffix}", (dist / f"YT_Media_Tool{suffix}").is_file()),
         ("_internal 資料夾", internal.is_dir()),
         ("圖示 assets/app.ico", (internal / "assets" / "app.ico").is_file()),

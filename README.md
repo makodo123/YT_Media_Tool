@@ -256,7 +256,7 @@ AI 助理帶入**這些頻道**的影片時會直接加入佇列開始下載，�
 **使用的技術**：介面 PySide6、下載 yt-dlp、影音合併與 MP3 轉檔 FFmpeg / FFprobe、佇列與設定 SQLite、
 打包 PyInstaller（one-folder EXE）＋ Inno Setup 安裝程式。
 
-**系統需求（開發）**：Python **3.12**（64 位元）、PowerShell 5.1 以上，且需能連線至 PyPI 與 FFmpeg 下載來源。
+**系統需求（開發）**：Python **3.14**（64 位元，建置使用的版本見 `.python-version`）、PowerShell 5.1 以上，且需能連線至 PyPI 與 FFmpeg 下載來源。
 以 `--no-ffmpeg` 建置的精簡版不隨附 FFmpeg，需自行安裝。
 
 **資料位置（開發）**：預設下載資料夾以 Known Folder API 取得（支援資料夾重新導向）；暫存資料夾為
@@ -270,7 +270,7 @@ AI 助理帶入**這些頻道**的影片時會直接加入佇列開始下載，�
 開啟「命令提示字元」或「PowerShell」，執行：
 
 ```bat
-winget install -e --id Python.Python.3.12
+winget install -e --id Python.Python.3.14
 winget install -e --id Git.Git
 ```
 
@@ -301,10 +301,12 @@ scripts\setup_windows.bat
 
 此步驟會建立 `.venv` 虛擬環境，並依 `requirements-lock.txt` 安裝套件：所有套件（包括間接相依的）都固定版本並核對 SHA256，下載到的檔案與鎖定檔不符就停止安裝。需要網路連線，約需數分鐘。
 
+發布前先執行 `python scripts/check_components.py`：檢查 Python 與所有套件是否為最新版、有沒有已知漏洞。
+
 更新套件時先修改 `requirements.txt` / `requirements-dev.txt` 與 `pyproject.toml`，再重新產生鎖定檔（`tests/test_release_config.py` 會檢查三者一致）：
 
 ```bash
-uv pip compile requirements-dev.txt --python-version 3.12 --python-platform x86_64-pc-windows-msvc --generate-hashes -o requirements-lock.txt
+uv pip compile requirements-dev.txt --python-version 3.14 --python-platform x86_64-pc-windows-msvc --generate-hashes -o requirements-lock.txt
 ```
 
 #### 步驟 4：啟動程式
@@ -438,6 +440,7 @@ scripts\build_installer.bat
 YT_Media_Tool/
 ├── main.py                         啟動檔（開發與 PyInstaller 共用）
 ├── requirements.txt / requirements-dev.txt / pyproject.toml
+├── .python-version                 建置使用（並隨附在發行檔）的 Python 版本
 ├── requirements-lock.txt           含 SHA256 的完整鎖定檔（CI、發布、setup_windows.bat 用它安裝）
 ├── handoff.md                      開發交接文件（目前狀態、關鍵決定、注意事項）
 ├── src/yt_media_tool/
@@ -486,7 +489,7 @@ YT_Media_Tool/
 ├── tests/                          pytest（單元、GUI、離線整合）
 ├── scripts/                        setup_windows.bat、run_dev.bat、build_exe.bat、build_installer.bat / .py、
 │                                   fetch_ffmpeg.ps1、verify_dist.py、verify_installer.py、make_release_zip.py、
-│                                   ci_run.ps1、junit_annotations.py、stability_check.py、make_icon.py
+│                                   ci_run.ps1、junit_annotations.py、stability_check.py、check_components.py、make_icon.py
 ├── packaging/                      yt_media_tool.spec、version_info.txt（範本）、ffmpeg_manifest.json、
 │                                   installer.iss、installer_notice.txt、ChineseTraditional.isl
 ├── .github/workflows/              windows-ci.yml、release.yml、ffmpeg-verify.yml、

@@ -4,10 +4,10 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "yt-media-tool"
-version = "2.14.0"
+version = "2.14.1"
 description = "YT Media Tool — Windows 10 / 11 桌面 YouTube 影音下載工具（PySide6 + yt-dlp + FFmpeg）"
 readme = "README.md"
-requires-python = ">=3.12,<3.13"
+requires-python = ">=3.14,<3.15"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
 # 完整的固定版本清單見 requirements.txt
@@ -39,7 +39,7 @@ filterwarnings = ["ignore::DeprecationWarning:yt_dlp.*"]
 
 [tool.ruff]
 line-length = 120
-target-version = "py312"
+target-version = "py314"
 src = ["src", "tests"]
 
 [tool.ruff.lint]

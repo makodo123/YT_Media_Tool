@@ -46,7 +46,8 @@ def test_store_updates_same_playlist_and_keeps_formats_apart(db):
 def test_store_ignores_damaged_records(db):
     good = json.loads(json.dumps(saved().__dict__))
     bad = [None, 5, {}, {**good, "formats": [["avi", "1"]]}, {**good, "formats": [["mp3", "1080"]]},
-           {**good, "formats": []}, {**good, "folder": ""}, {**good, "playlist_id": 3}]
+           {**good, "formats": []}, {**good, "folder": ""}, {**good, "playlist_id": 3},
+           {**good, "playlist_id": "PL&list=other#"}, {**good, "playlist_id": "../x"}]
     db.set_setting(SETTING_KEY, [*bad, {**good, "seen": ["a", 1, None]}])
     assert [p.seen for p in SavedPlaylistStore(db).load()] == [["a"]]
     db.set_setting(SETTING_KEY, "壞掉")
