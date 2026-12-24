@@ -2364,3 +2364,127 @@ def test_mcp_auto_download_uses_both_default_formats(window, qtbot, fake, monkey
     window.check_mcp_inbox()
     qtbot.waitUntil(lambda: rows(window) == 2, timeout=3000)
     assert "已自動加入 1 部影片" in window.statusBar().currentMessage()
+
+
+# ---- 只記住清單、清單檔重寫 ----
+def accept_picker(monkeypatch, texts, uncheck_all=False):
+    """不替換選歌流程，實際操作選歌視窗；記錄按下時的按鈕文字與說明。"""
+    from PySide6.QtWidgets import QLabel
+
+    from yt_media_tool.gui.playlist_dialog import PlaylistPickerDialog
+
+    def fake_exec(dialog):
+        if uncheck_all:
+            dialog._set_visible_checked(False)
+        texts.append((dialog.ok_button.text(), dialog.ok_button.isEnabled(), dialog.findChild(QLabel).text()))
+        dialog.ok_button.click()
+        return dialog.result()
+
+    monkeypatch.setattr(PlaylistPickerDialog, "exec", fake_exec)
+
+
+def test_fully_downloaded_playlist_can_be_remembered_without_download(window, qtbot, fake, monkeypatch, tmp_path):
+    for i in range(3):
+        _history(window, f"https://www.youtube.com/watch?v=vid{i:08d}", MediaFormat.MP3, tmp_path / "舊" / f"{i}.mp3")
+    texts = []
+    accept_picker(monkeypatch, texts)
+    window.mp3_radio.setChecked(True)
+    window.url_input.setPlainText(PLAYLIST)
+    window.add_from_input()
+    qtbot.waitUntil(lambda: bool(window._saved_playlists.load()), timeout=3000)
+    text, enabled, hint = texts[0]
+    assert text == "只記住清單" and enabled and "不必重新下載" in hint
+    assert rows(window) == 0 and window.url_input.toPlainText() == ""
+    assert "已記住播放清單" in window.statusBar().currentMessage()
+    saved = window._saved_playlists.load()[0]
+    folder = tmp_path / "downloads" / "清單"
+    assert saved.folder == str(folder) and [f for f, _ in saved.targets] == [MediaFormat.MP3]
+    assert window.ctx.forget_deleted_playlists() == 0  # 還沒下載過任何歌，下次開啟時也不會被當成已刪除
+    fake.playlists[PLAYLIST] = playlist_info(4)
+    choose_all(monkeypatch, window)
+    dialog = open_checker(window, qtbot)
+    dialog.check_all_button.click()
+    qtbot.waitUntil(lambda: rows(window) == 1, timeout=3000)
+    assert window.ctx.queue.tasks()[0].output_dir == str(folder)
+
+
+def test_remember_only_is_not_offered_for_mix(window, qtbot, monkeypatch):
+    texts = []
+    accept_picker(monkeypatch, texts, uncheck_all=True)
+    window.url_input.setPlainText("https://www.youtube.com/watch?v=vid00000001&list=RDvid00000001")
+    window.add_from_input()
+    qtbot.waitUntil(lambda: bool(texts), timeout=3000)
+    assert texts[0][:2] == ("加入 0 部", False) and window._saved_playlists.load() == []
+
+
+def test_second_playlist_left_unselected_is_not_remembered(window, qtbot, monkeypatch):
+    """一次貼兩個清單、只勾選其中一個：另一個沒有下載過，是使用者不要的，不記住。"""
+    monkeypatch.setattr(window, "choose_playlist_entries",
+                        lambda groups, *_: [[e.url for e in groups[0].entries], []])
+    window.url_input.setPlainText(f"{PLAYLIST} https://www.youtube.com/playlist?list=PLother0000000000")
+    window.add_from_input()
+    qtbot.waitUntil(lambda: rows(window) == 3, timeout=3000)
+    assert [p.playlist_id for p in window._saved_playlists.load()] == ["PLabcdefghij123456"]
+
+
+def test_skipping_all_new_songs_does_not_list_them_again(window, qtbot, fake, monkeypatch):
+    from yt_media_tool.core.saved_playlists import SavedPlaylist
+
+    window._saved_playlists.remember(SavedPlaylist("PLabcdefghij123456", "清單", [["mp3", "192"]],
+                                                   window.folder_edit.text(), ["vid00000000"]))
+    texts = []
+    accept_picker(monkeypatch, texts, uncheck_all=True)
+    dialog = open_checker(window, qtbot)
+    dialog.check_all_button.click()
+    qtbot.waitUntil(lambda: bool(texts) and not dialog.is_checking(), timeout=3000)
+    assert texts[0][:2] == ("全部略過", True) and rows(window) == 0
+    assert dialog.status.text() == "沒有加入新的下載。"
+    dialog.check_all_button.click()
+    qtbot.waitUntil(lambda: not dialog.is_checking(), timeout=3000)
+    assert "沒有新歌" in dialog.status.text() and len(texts) == 1
+
+
+def test_locked_playlist_file_is_rewritten_later(window, qtbot, monkeypatch, tmp_path):
+    from yt_media_tool.core import playlist_files
+
+    real, locked = playlist_files.os.replace, [True]
+
+    def replace(src, dst):
+        if locked and str(dst).endswith(".m3u8"):
+            raise PermissionError(13, "檔案使用中")
+        return real(src, dst)
+
+    monkeypatch.setattr(playlist_files.os, "replace", replace)
+    window._playlist_retry_timer.setInterval(50)
+    choose_all(monkeypatch, window)
+    window.url_input.setPlainText(PLAYLIST)
+    window.add_from_input()
+    qtbot.waitUntil(lambda: rows(window) == 3, timeout=3000)
+    finish_queue(window, qtbot)
+    qtbot.waitUntil(lambda: window._playlist_retries >= 2, timeout=3000)
+    m3u = tmp_path / "downloads" / "清單" / "清單.m3u8"
+    assert not m3u.exists()
+    locked.clear()
+    qtbot.waitUntil(lambda: m3u.is_file() and m3u.read_text(encoding="utf-8").count("#EXTINF") == 3, timeout=3000)
+    qtbot.waitUntil(lambda: not window._playlist_retry_timer.isActive(), timeout=1000)
+
+
+def test_folder_is_not_opened_between_two_tasks(window, qtbot, monkeypatch):
+    """完成一首、下一首剛要開始時，不可當成全部完成而提早開啟資料夾。"""
+    from yt_media_tool.gui import main_window
+
+    opened = []
+    monkeypatch.setattr(main_window.system_open, "open_folder", lambda folder: opened.append(folder) or True)
+    window.ctx.settings.open_folder_on_complete = True
+    window.url_input.setPlainText("https://youtu.be/aaaaaaaaaaa https://youtu.be/bbbbbbbbbbb")
+    window.add_from_input()
+    queue = window.ctx.queue
+    finished = queue.tasks()[0]
+    finished.status, finished.output_path = TaskStatus.COMPLETED, "x.mp4"
+    # 重現最不巧的時間點：先看到「沒有進行中」，接著下一首開始，再看到「沒有等待中」
+    monkeypatch.setattr(queue, "has_active_tasks", lambda: False)
+    monkeypatch.setattr(queue, "pending_count", lambda: 0)
+    queue._paused = False
+    window._on_task_finished(finished)
+    queue._paused = True
+    assert opened == []

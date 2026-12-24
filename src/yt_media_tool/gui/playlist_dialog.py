@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
 )
 
 from yt_media_tool.core.downloader import PlaylistEntry
+from yt_media_tool.core.saved_playlists import is_mix
 from yt_media_tool.core.task_models import format_eta
 from yt_media_tool.gui.safe_text import plain
 
@@ -48,6 +49,10 @@ class PlaylistGroup:
     def all_urls(self) -> list[str]:
         return self.order or [e.url for e in self.entries]
 
+    def can_remember(self) -> bool:
+        """能不能記住這個清單供日後檢查新歌（YouTube 自動產生的合輯每次內容都不同，不記）。"""
+        return bool(self.playlist_id) and not is_mix(self.playlist_id)
+
 
 def _duration_text(seconds: float | None) -> str:
     return format_eta(seconds) if seconds else ""
@@ -57,6 +62,13 @@ class PlaylistPickerDialog(QDialog):
     def __init__(self, groups: list[PlaylistGroup], limit: int, parent: QWidget | None = None,
                  destination: str = "", new_only: bool = False) -> None:
         super().__init__(parent)
+        # 沒有勾選任何影片時，按鈕的作用：（文字, 說明）；None 表示不能按
+        self._empty_action: tuple[str, str] | None = None
+        if new_only:
+            self._empty_action = ("全部略過", "不下載這些歌，下次檢查時不會再列出。")
+        elif any(g.can_remember() for g in groups):
+            self._empty_action = ("只記住清單", "不下載任何影片，只記住這個播放清單。\n"
+                                              "之後可用「工具 → 檢查播放清單的新歌」下載新加入的歌。")
         self.setWindowTitle("選擇要下載的新歌" if new_only else "選擇要下載的影片")
         self.resize(940, 580)
 
@@ -67,6 +79,8 @@ class PlaylistPickerDialog(QDialog):
         downloaded = sum(len(g.downloaded) for g in groups)
         if downloaded:
             lines.append(f"其中 {downloaded} 部之前已經下載過（檔案還在），預設不勾選，只下載還沒有的歌。")
+            if self._empty_action and not new_only and downloaded == sum(len(g.entries) for g in groups):
+                lines.append("要在日後檢查有沒有新歌，請按「只記住清單」，不必重新下載。")
         if any(g.partial for g in groups):
             lines.append("標示「已有 MP3」或「已有 MP4」的影片，只會下載還缺的格式。")
         if destination:
@@ -199,8 +213,10 @@ class PlaylistPickerDialog(QDialog):
         total = len(self._entry_items())
         count = len(self.selected_urls())
         self.count_label.setText(f"已選 {count} / {total} 部")
-        self.ok_button.setText(f"加入 {count} 部")
-        self.ok_button.setEnabled(count > 0)
+        text, tip = (f"加入 {count} 部", "") if count or self._empty_action is None else self._empty_action
+        self.ok_button.setText(text)
+        self.ok_button.setToolTip(tip)
+        self.ok_button.setEnabled(count > 0 or self._empty_action is not None)
 
     def selected_by_group(self) -> list[list[str]]:
         """依清單分組回傳勾選的影片網址（順序與傳入的清單相同）。"""

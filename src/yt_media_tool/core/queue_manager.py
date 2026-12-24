@@ -127,6 +127,15 @@ class QueueManager:
         with self._lock:
             return bool(self._threads)
 
+    def is_idle(self) -> bool:
+        """沒有等待中也沒有進行中的任務。
+
+        必須一次判斷：分別呼叫 has_active_tasks() 與 pending_count() 時，若中間剛好有任務結束、下一個開始，
+        兩者都會是「沒有」，而誤以為全部完成。
+        """
+        with self._lock:
+            return not self._threads and all(t.status is not TaskStatus.WAITING for t in self._tasks.values())
+
     def pending_count(self) -> int:
         with self._lock:
             return sum(1 for t in self._tasks.values() if t.status is TaskStatus.WAITING)

@@ -156,7 +156,7 @@ def test_queue_with_real_engine(media_server, real_downloader, db, tmp_path):
         TaskSpec(f"{base}/sample.mp4", MediaFormat.MP4, "1080", str(tmp_path)),
     ])
     deadline = time.monotonic() + 60
-    while time.monotonic() < deadline and (queue.has_active_tasks() or queue.pending_count()):
+    while time.monotonic() < deadline and not queue.is_idle():
         time.sleep(0.1)
     statuses = [t.status for t in queue.tasks()]
     details = [(t.status.value, t.error_message) for t in queue.tasks()]

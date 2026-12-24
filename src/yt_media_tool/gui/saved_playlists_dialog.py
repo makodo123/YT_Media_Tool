@@ -21,7 +21,8 @@ from yt_media_tool.gui.workers import BackgroundJob
 
 HINT = ("從播放清單下載後，程式會記住該清單。按「檢查全部」會列出上次之後才加進清單的新歌，勾選後即可下載，"
         "存到原本的資料夾。\n要下載以前沒有勾選的歌，請再貼一次播放清單網址。")
-EMPTY_HINT = "目前沒有記住的播放清單。請在主視窗貼上播放清單網址並下載一次，之後就會出現在這裡。"
+EMPTY_HINT = ("目前沒有記住的播放清單。請在主視窗貼上播放清單網址，在選歌視窗加入要下載的歌；\n"
+              "都已經下載過時，按「只記住清單」即可，不必重新下載。")
 COL_TITLE, COL_FORMAT, COL_FOLDER, COL_CHECKED, COL_RESULT = range(5)
 
 
@@ -38,13 +39,13 @@ def formats_text(playlist: SavedPlaylist) -> str:
 
 class SavedPlaylistsDialog(QDialog):
     """read：清單網址 → PlaylistInfo（在背景執行緒呼叫）；count_new：（清單, 內容）→ 新歌數（主執行緒）；
-    pick：讓使用者挑選新歌並加入佇列，回傳是否已加入。"""
+    pick：讓使用者挑選新歌並加入佇列，回傳加入的筆數；取消時回傳 None。"""
 
     idle = Signal()  # 檢查到一半關閉視窗後，進行中的讀取也結束了：可以安全釋放
 
     def __init__(self, store: SavedPlaylistStore, read: Callable[[str], PlaylistInfo],
                  count_new: Callable[[SavedPlaylist, PlaylistInfo], int],
-                 pick: Callable[[list[tuple[SavedPlaylist, PlaylistInfo]]], bool],
+                 pick: Callable[[list[tuple[SavedPlaylist, PlaylistInfo]]], int | None],
                  parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._store, self._read, self._count_new, self._pick = store, read, count_new, pick
@@ -218,11 +219,12 @@ class SavedPlaylistsDialog(QDialog):
         if not self._found or self.is_checking():
             return
         found = [(playlist, info) for playlist, info, _ in self._found.values()]
-        if self._pick(found):
+        added = self._pick(found)
+        if added is not None:
             for playlist, _ in found:
                 self._set_result(playlist.key, "已處理")
             self._found.clear()
-            self.status.setText("新歌已加入下載佇列。")
+            self.status.setText(f"已加入 {added} 筆任務到下載佇列。" if added else "沒有加入新的下載。")
         self._update_buttons()
 
     def _forget(self) -> None:

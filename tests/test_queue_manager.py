@@ -20,7 +20,7 @@ def statuses(queue):
 
 
 def idle(queue):
-    return lambda: not queue.has_active_tasks() and queue.pending_count() == 0
+    return queue.is_idle
 
 
 def test_tasks_run_in_queue_order(queue_factory, spec_factory, fake_downloader):
@@ -330,3 +330,20 @@ def test_move_to_front_with_repeated_sort_order(queue_factory, spec_factory, db)
     assert [t.id for t in q.tasks()] == [tasks[2].id, tasks[0].id, tasks[1].id]
     added = q.add_tasks([spec_factory("https://youtu.be/ddddddddddd")])[0]
     assert q.tasks()[-1].id == added.id  # 之後加入的仍排在最後
+
+
+def test_queue_is_not_idle_between_two_tasks(queue_factory, spec_factory, monkeypatch):
+    """上一個任務已結束、下一個還沒開始的瞬間，不可當成全部完成（會太早通知或開啟資料夾）。"""
+    queue = queue_factory(paused=True)
+    seen = []
+    schedule = queue._schedule
+
+    def spy():
+        seen.append((queue.has_active_tasks(), queue.pending_count(), queue.is_idle()))
+        schedule()
+
+    queue.add_tasks([spec_factory(URL_A), spec_factory(URL_B)])
+    monkeypatch.setattr(queue, "_schedule", spy)
+    queue.resume()
+    assert wait_until(lambda: len(seen) == 3 and queue.is_idle())
+    assert seen == [(False, 2, False), (False, 1, False), (False, 0, True)]  # 開始前、兩個任務之間、全部結束

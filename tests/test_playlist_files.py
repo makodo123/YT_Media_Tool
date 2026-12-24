@@ -1,5 +1,6 @@
 """播放清單檔（.m3u8）的產生與更新。"""
 
+import os
 from pathlib import Path
 
 import pytest
@@ -113,3 +114,81 @@ def test_names_starting_with_hash_are_not_comments(tmp_path):
         batch_rename._update_playlists(tmp_path, {"#1 開場.mp3": "#1 樂團 - 開場.mp3"})
         assert playlist.read_text(encoding="utf-8").splitlines()[1:] == ["#EXTINF:-1,#1 樂團 - 開場",
                                                                         "./#1 樂團 - 開場.mp3"]
+
+
+def _lock(monkeypatch, locked):
+    """模擬清單檔被播放器或防毒軟體鎖住：Windows 會拒絕取代檔案。"""
+    import os as real_os
+
+    from yt_media_tool.core import playlist_files
+
+    replace = real_os.replace
+
+    def fake_replace(src, dst):
+        if locked and str(dst).endswith(".m3u8"):
+            raise PermissionError(13, "檔案使用中", str(dst))
+        return replace(src, dst)
+
+    monkeypatch.setattr(playlist_files.os, "replace", fake_replace)
+
+
+def _songs(path: Path) -> list[str]:
+    return [line for line in path.read_text(encoding="utf-8").splitlines() if not line.startswith("#")]
+
+
+def test_song_is_not_lost_when_playlist_file_is_locked(tmp_path, monkeypatch):
+    """寫入的瞬間檔案被鎖住：這首歌不可從清單檔消失，之後重寫要補齊（包括剛好是最後一首的情況）。"""
+    locked: list[bool] = []
+    _lock(monkeypatch, locked)
+    store = PlaylistFileStore(Database(tmp_path / "db.sqlite3"))
+    store.add_batch(str(tmp_path), "歌單", "mp3", URLS)
+    m3u = tmp_path / "歌單.m3u8"
+    store.on_task_completed(done(tmp_path, 0, "a.mp3"))
+    locked.append(True)
+    assert store.on_task_completed(done(tmp_path, 1, "b.mp3")) == [] and store.has_unwritten()
+    assert not store.retry_unwritten() and store.has_unwritten()  # 還鎖著
+    assert _songs(m3u) == ["a.mp3"] and not list(tmp_path.glob(".ytmt_m3u_*"))
+    locked.clear()
+    store.on_task_completed(done(tmp_path, 2, "c.mp3"))
+    assert _songs(m3u) == ["a.mp3", "b.mp3", "c.mp3"] and not store.has_unwritten()
+
+
+def test_locked_on_last_song_is_retried(tmp_path, monkeypatch):
+    locked: list[bool] = []
+    _lock(monkeypatch, locked)
+    db = Database(tmp_path / "db.sqlite3")
+    store = PlaylistFileStore(db)
+    store.add_batch(str(tmp_path), "歌單", "mp3", URLS[:2])
+    store.on_task_completed(done(tmp_path, 0, "a.mp3"))
+    locked.append(True)
+    store.on_task_completed(done(tmp_path, 1, "b.mp3"))
+    locked.clear()
+    assert PlaylistFileStore(db).retry_unwritten()  # 重新開啟程式後也能補寫
+    assert _songs(tmp_path / "歌單.m3u8") == ["a.mp3", "b.mp3"]
+
+
+def test_failed_first_write_does_not_claim_the_name(tmp_path, monkeypatch):
+    """第一次就寫入失敗時不可佔用檔名：之後使用者自己建立的同名檔案不可被覆蓋。"""
+    locked = [True]
+    _lock(monkeypatch, locked)
+    store = PlaylistFileStore(Database(tmp_path / "db.sqlite3"))
+    store.add_batch(str(tmp_path), "歌單", "mp3", URLS[:2])
+    store.on_task_completed(done(tmp_path, 0, "a.mp3"))
+    locked.clear()
+    (tmp_path / "歌單.m3u8").write_text("使用者的檔案", encoding="utf-8")
+    assert store.retry_unwritten()
+    assert (tmp_path / "歌單.m3u8").read_text(encoding="utf-8") == "使用者的檔案"
+    assert _songs(tmp_path / "歌單 (1).m3u8") == ["a.mp3"]
+
+
+@pytest.mark.skipif(os.name != "nt", reason="只有 Windows 會拒絕取代開啟中的檔案")
+def test_playlist_file_opened_by_another_program(tmp_path):
+    """真的把清單檔開著（像播放器正在讀取）：不可少歌，關閉後能補齊。"""
+    store = PlaylistFileStore(Database(tmp_path / "db.sqlite3"))
+    store.add_batch(str(tmp_path), "歌單", "mp3", URLS[:2])
+    store.on_task_completed(done(tmp_path, 0, "a.mp3"))
+    m3u = tmp_path / "歌單.m3u8"
+    with m3u.open(encoding="utf-8"):
+        store.on_task_completed(done(tmp_path, 1, "b.mp3"))
+        assert store.has_unwritten()
+    assert store.retry_unwritten() and _songs(m3u) == ["a.mp3", "b.mp3"]

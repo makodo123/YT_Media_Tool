@@ -27,7 +27,7 @@ from yt_media_tool.core.download_index import DownloadedIndex
 from yt_media_tool.core.downloader import PlaylistEntry, PlaylistInfo
 from yt_media_tool.core.local_convert import is_media_file
 from yt_media_tool.core.playlist_files import PlaylistFileStore, same_folder
-from yt_media_tool.core.saved_playlists import SavedPlaylist, SavedPlaylistStore, available_ids, is_mix
+from yt_media_tool.core.saved_playlists import SavedPlaylist, SavedPlaylistStore, available_ids
 from yt_media_tool.core.title_cleanup import clean_playlist_title, clean_title
 from yt_media_tool.core.errors import explain_error
 from yt_media_tool.core.queue_manager import (
@@ -59,6 +59,8 @@ log = logging.getLogger(__name__)
 Targets = list[tuple[MediaFormat, str]]  # 要下載的格式與品質；選「MP4＋MP3」時有兩項
 
 MAX_PLAYLIST_ITEMS = 500
+PLAYLIST_RETRY_MS = 5000  # 播放清單檔寫入失敗後多久重寫一次
+MAX_PLAYLIST_RETRIES = 24  # 約 2 分鐘；仍失敗時等下一首完成或下次開啟程式
 MAX_INVALID_SHOWN = 8  # 「無法加入」訊息中最多列出幾個網址，避免視窗過長
 PASTED_VIDEO_TITLE = "（您貼上的影片）"  # 貼上的影片不在讀到的播放清單中時，選擇對話框顯示的名稱
 DISCLAIMER = (
@@ -136,6 +138,10 @@ class MainWindow(QMainWindow):
         self._refresh_dependency_banner()
         self.check_previous_update()  # 需在建立橫幅之後
 
+        # 播放清單檔（.m3u8）被播放器或防毒軟體鎖住而寫入失敗時，稍後重寫
+        self._playlist_retry_timer = QTimer(self, singleShot=True, interval=PLAYLIST_RETRY_MS)
+        self._playlist_retry_timer.timeout.connect(self._retry_playlist_files)
+        self._playlist_retries = 0
         self._idle_timer = QTimer(self, singleShot=True, interval=800)
         self._idle_timer.timeout.connect(self._check_queue_idle)
         # 切回程式時自動帶入剪貼簿中的 YouTube 網址；程式自己複製的內容不帶入
@@ -1150,7 +1156,12 @@ class MainWindow(QMainWindow):
             if chosen is None:
                 notes.append("已取消加入播放清單中的影片。")
             else:
+                only_remember = not any(chosen)  # 沒有勾選任何影片：按的是「只記住清單」
                 for group, urls in zip(groups, chosen, strict=True):
+                    if not urls:
+                        if only_remember or group.downloaded.keys() >= set(group.all_urls()):
+                            remembered += self._remember_without_download(group, output_dir, targets)
+                        continue
                     folder = self._playlist_folder(output_dir, group, urls)
                     for url in urls:
                         singles.append(url)
@@ -1188,8 +1199,22 @@ class MainWindow(QMainWindow):
 
     def _remember_playlist(self, group: PlaylistGroup, urls: list[str], folder: str, targets: Targets) -> bool:
         """記住這個播放清單，之後可檢查新歌；只下載其中一首或 YouTube 自動產生的合輯不記。"""
-        if (not urls or not group.playlist_id or is_mix(group.playlist_id)
-                or (len(urls) < 2 and group.preselect_video_id is not None)):
+        if len(urls) < 2 and group.preselect_video_id is not None:
+            return False
+        return self._save_playlist(group, folder, targets)
+
+    def _remember_without_download(self, group: PlaylistGroup, output_dir: str, targets: Targets) -> bool:
+        """清單中的歌都已經下載過（或使用者按「只記住清單」）：不下載，只記住清單供日後檢查新歌。"""
+        folder = self._playlist_subfolder(output_dir, group) or output_dir
+        try:
+            # 先建立資料夾：開啟程式時，資料夾不存在的清單會被當成已刪除而移除
+            Path(folder).mkdir(parents=True, exist_ok=True)
+        except OSError:
+            log.warning("無法建立播放清單資料夾 %s", folder, exc_info=True)
+        return self._save_playlist(group, folder, targets)
+
+    def _save_playlist(self, group: PlaylistGroup, folder: str, targets: Targets) -> bool:
+        if not group.can_remember():
             return False
         try:
             self._saved_playlists.remember(SavedPlaylist(
@@ -1236,12 +1261,16 @@ class MainWindow(QMainWindow):
 
     def _playlist_folder(self, output_dir: str, group: PlaylistGroup, urls: list[str]) -> str | None:
         """播放清單的影片存到以清單名稱命名的子資料夾；只下載貼上的那一支影片時不另建資料夾。"""
-        if not self.ctx.settings.playlist_subfolder or not urls:
-            return None
         if group.preselect_video_id and len(urls) == 1:
             entry = next((e for e in group.entries if e.url == urls[0]), None)
             if entry is not None and entry.video_id == group.preselect_video_id:
                 return None
+        return self._playlist_subfolder(output_dir, group)
+
+    def _playlist_subfolder(self, output_dir: str, group: PlaylistGroup) -> str | None:
+        """以清單名稱命名的子資料夾；設定中關閉時回傳 None。"""
+        if not self.ctx.settings.playlist_subfolder:
+            return None
         # YouTube 合輯的標題是「Mix - <第一首的完整標題>」：整理成「合輯 - 演出者 - 歌名」當資料夾名稱
         return str(Path(output_dir) / sanitize_filename(clean_playlist_title(group.title) or "播放清單"))
 
@@ -1281,12 +1310,13 @@ class MainWindow(QMainWindow):
             self._playlist_checkers.discard(dialog)
             dialog.deleteLater()
 
-    def add_new_songs(self, found: list[tuple[SavedPlaylist, PlaylistInfo]]) -> bool:
-        """讓使用者挑選各清單的新歌並加入佇列（沿用各清單原本的格式、品質與資料夾）；取消或無法加入時回傳 False。"""
+    def add_new_songs(self, found: list[tuple[SavedPlaylist, PlaylistInfo]]) -> int | None:
+        """讓使用者挑選各清單的新歌並加入佇列（沿用各清單原本的格式、品質與資料夾）。
+        回傳加入的任務筆數（全部略過時為 0）；取消或無法加入時回傳 None。"""
         if not self.ctx.current_tools().available:
             self._refresh_dependency_banner()
             QMessageBox.warning(self, "缺少 FFmpeg", converter.FFMPEG_INSTALL_GUIDE)
-            return False
+            return None
         index = self.downloaded_index()
         ready: list[tuple[SavedPlaylist, PlaylistInfo, PlaylistGroup]] = []
         for playlist, info in found:
@@ -1296,11 +1326,11 @@ class MainWindow(QMainWindow):
                 self._fill_group(group, playlist.targets, index)
                 ready.append((playlist, info, group))
         if not ready:
-            return True  # 檢查之後已經從其他地方下載了
+            return 0  # 檢查之後已經從其他地方下載了
         self._custom_names = {}
         chosen = self.choose_playlist_entries([group for *_, group in ready], "", True)
         if chosen is None:
-            return False
+            return None
         notes: list[str] = []
         specs: list[TaskSpec] = []
         skipped = 0
@@ -1322,8 +1352,7 @@ class MainWindow(QMainWindow):
             self._saved_playlists.mark_checked(playlist.key, available_ids(info.entries))
         if skipped:
             notes.append(f"已略過 {skipped} 個已在佇列中的相同任務。")
-        self._commit_specs(specs, notes, clear_input=False)
-        return True
+        return len(self._commit_specs(specs, notes, clear_input=False))
 
     def open_converter(self, files: list[Path] | None = None) -> ConvertDialog:
         """開啟「本機檔案轉 MP3」（非強制回應視窗，轉檔時仍可操作主視窗）。"""
@@ -1453,9 +1482,11 @@ class MainWindow(QMainWindow):
                       status_note: str = "") -> list[DownloadTask]:
         """把任務加入佇列，並顯示結果與略過的項目。"""
         added = self.ctx.queue.add_tasks(specs) if specs else []
+        if clear_input and (added or status_note):
+            self.url_input.clear()
+        if status_note and not added:
+            self.statusBar().showMessage(status_note, 12000)
         if added:
-            if clear_input:
-                self.url_input.clear()
             paused = self.ctx.queue.is_paused and not self.ctx.queue.has_active_tasks()
             self.statusBar().showMessage(
                 f"已加入 {len(added)} 筆任務" + ("（佇列目前暫停中，按「開始佇列」開始下載）" if paused else "")
@@ -1680,6 +1711,9 @@ class MainWindow(QMainWindow):
             self._batch_counts["completed"] += 1
             try:
                 self._playlist_files.on_task_completed(task)  # 更新播放清單檔（.m3u8）
+                if self._playlist_files.has_unwritten():
+                    self._playlist_retries = 0
+                    self._playlist_retry_timer.start()
             except Exception:  # 清單檔只是附加功能，不可影響佇列
                 log.warning("更新播放清單檔失敗", exc_info=True)
             self.statusBar().showMessage(f"完成：{task.display_title}", 5000)
@@ -1690,13 +1724,25 @@ class MainWindow(QMainWindow):
         self._idle_timer.start()
         queue = self.ctx.queue
         if (self.ctx.settings.open_folder_on_complete and self._last_completed_dir and not self._closing
-                and not queue.has_active_tasks() and (queue.pending_count() == 0 or queue.is_paused)):
+                and (queue.is_idle() or (queue.is_paused and not queue.has_active_tasks()))):
             system_open.open_folder(Path(self._last_completed_dir))
             self._last_completed_dir = None
 
+    def _retry_playlist_files(self) -> None:
+        if self._closing:
+            return
+        try:
+            if self._playlist_files.retry_unwritten():
+                return
+        except Exception:
+            log.warning("重寫播放清單檔失敗", exc_info=True)
+        self._playlist_retries += 1
+        if self._playlist_retries < MAX_PLAYLIST_RETRIES:
+            self._playlist_retry_timer.start()
+
     def _check_queue_idle(self) -> None:
         queue = self.ctx.queue
-        if self._closing or queue.has_active_tasks() or queue.pending_count():
+        if self._closing or not queue.is_idle():
             return
         completed, failed = self._batch_counts["completed"], self._batch_counts["failed"]
         self._batch_counts = {"completed": 0, "failed": 0}
@@ -1803,6 +1849,7 @@ class MainWindow(QMainWindow):
         elif forgotten := self.ctx.forget_deleted_files():
             self.statusBar().showMessage(f"有 {forgotten} 個已下載的檔案已被刪除，已從下載清單與紀錄中移除", 20000)
         self.ctx.forget_deleted_playlists()
+        self._retry_playlist_files()  # 上次關閉前還沒重寫成功的播放清單檔
         unfinished = self.ctx.queue.restore()
         if unfinished and ask:
             answer = QMessageBox.question(

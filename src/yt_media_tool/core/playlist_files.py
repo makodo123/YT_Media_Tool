@@ -4,11 +4,13 @@
   存在資料庫的 application_settings，程式重開後仍會繼續更新。
 - 每完成一部就重寫清單檔，只列出已下載且檔案仍存在的影片（失敗的影片重試成功後也會補上）。
 - 清單檔使用 UTF-8（.m3u8）與相對路徑，整個資料夾搬到別處或複製到手機仍可使用。
+- 寫入時清單檔剛好被播放器或防毒軟體鎖住：保留紀錄並標記，稍後由 retry_unwritten() 重寫，不會少歌。
 - 第一次建立時若同名檔案已存在，改用「清單名稱 (1).m3u8」，不覆蓋使用者的檔案；之後只更新本程式建立的那個檔案。
 """
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import os
 import uuid
@@ -79,17 +81,32 @@ class PlaylistFileStore:
         if task.status is not TaskStatus.COMPLETED or not task.output_path:
             return []
         batches = self._load()
-        written = []
+        written, matched = [], False
         for batch in batches:
             if (batch.get("format") == task.media_format.value and task.url in batch.get("urls", [])
                     and same_folder(batch.get("folder", ""), task.output_dir)):
                 batch.setdefault("files", {})[task.url] = Path(task.output_path).name
+                matched = True
                 path = self._write(batch)
                 if path is not None:
                     written.append(path)
-        if written:
+        if matched:  # 寫入失敗時也要保存：否則這首歌的檔名會遺失，之後重寫的清單檔會少一首
             self._save(batches)
         return written
+
+    def has_unwritten(self) -> bool:
+        """是否有上次寫入失敗、還沒重寫的清單檔。"""
+        return any(b.get("unwritten") for b in self._load())
+
+    def retry_unwritten(self) -> bool:
+        """重寫先前寫入失敗的清單檔；回傳是否全部完成。"""
+        batches = self._load()
+        waiting = [b for b in batches if b.get("unwritten")]
+        for batch in waiting:
+            self._write(batch)
+        if waiting:
+            self._save(batches)
+        return not any(b.get("unwritten") for b in waiting)
 
     def rename_file(self, folder: str, old_name: str, new_name: str) -> None:
         """批次整理改名後更新記錄的檔名，之後重寫清單檔時才不會漏掉這首。"""
@@ -119,9 +136,11 @@ class PlaylistFileStore:
         folder = Path(batch["folder"])
         files = batch.get("files", {})
         entries = [files[url] for url in batch["urls"] if url in files and (folder / files[url]).is_file()]
+        batch.pop("unwritten", None)
         if not entries:
             return None
-        if batch.get("m3u"):
+        existing = batch.get("m3u")
+        if existing:
             target = folder / batch["m3u"]
         else:
             stem = sanitize_filename(batch["title"]) or "播放清單"
@@ -135,8 +154,11 @@ class PlaylistFileStore:
             temp.write_text("\n".join(lines) + "\n", encoding="utf-8")
             os.replace(temp, target)  # 只會取代本程式先前建立的清單檔
         except OSError:
-            log.warning("無法寫入播放清單檔 %s", target, exc_info=True)
-            temp.unlink(missing_ok=True)
+            log.warning("無法寫入播放清單檔 %s，稍後再試", target, exc_info=True)
+            with contextlib.suppress(OSError):
+                temp.unlink(missing_ok=True)
+            batch["unwritten"] = True
+            batch["m3u"] = existing or ""  # 還沒建立成功：不佔用檔名，避免之後覆蓋使用者的同名檔案
             return None
         return target
 
