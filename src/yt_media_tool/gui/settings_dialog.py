@@ -11,7 +11,7 @@ from PySide6.QtCore import QEvent, QObject, Qt, QThreadPool
 from PySide6.QtWidgets import (
     QAbstractItemView, QAbstractSpinBox, QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox,
     QDoubleSpinBox, QFileDialog, QFormLayout, QFrame, QGroupBox, QHBoxLayout, QInputDialog, QLabel, QLineEdit,
-    QListWidget, QListWidgetItem, QMessageBox, QPushButton, QScrollArea, QSpinBox, QVBoxLayout, QWidget,
+    QListWidget, QListWidgetItem, QMessageBox, QPushButton, QScrollArea, QSpinBox, QTabWidget, QVBoxLayout, QWidget,
 )
 
 from yt_media_tool.core import converter
@@ -174,12 +174,17 @@ class SettingsDialog(QDialog):
         form.addRow("預設 MP4 解析度：", self.mp4_quality)
         form.addRow("預設 MP3 品質：", self.mp3_quality)
 
-        files_group = QGroupBox("其他功能")
-        files_layout = QVBoxLayout(files_group)
-        for box in (self.embed_metadata, self.clean_titles, self.playlist_subfolder, self.playlist_m3u,
-                    self.auto_paste, self.notify, self.open_folder, self.keep_history, self.check_updates,
-                    self.auto_download_updates):
-            files_layout.addWidget(box)
+        files_group = QGroupBox("歌名與播放清單")
+        general_group = QGroupBox("操作與通知")
+        updates_group = QGroupBox("更新")
+        for group, boxes in (
+            (files_group, (self.embed_metadata, self.clean_titles, self.playlist_subfolder, self.playlist_m3u)),
+            (general_group, (self.auto_paste, self.notify, self.open_folder, self.keep_history)),
+            (updates_group, (self.check_updates, self.auto_download_updates)),
+        ):
+            group_layout = QVBoxLayout(group)
+            for box in boxes:
+                group_layout.addWidget(box)
 
         ffmpeg_group = QGroupBox("FFmpeg（通常不需更改）")
         ffmpeg_form = QFormLayout(ffmpeg_group)
@@ -291,17 +296,29 @@ class SettingsDialog(QDialog):
         buttons.accepted.connect(self._accept)
         buttons.rejected.connect(self.reject)
 
-        # 內容放在捲動區域：小螢幕或高縮放比例時也不會被截斷，儲存 / 取消按鈕固定在底部
-        content = QWidget()
-        content_layout = QVBoxLayout(content)
-        content_layout.setContentsMargins(0, 0, 0, 0)
-        for group in (download_group, files_group, ffmpeg_group, cookies_group, mcp_group):
-            content_layout.addWidget(group)
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QFrame.Shape.NoFrame)
-        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        scroll.setWidget(content)
+        # 依用途分頁；每頁都可捲動：小螢幕或高縮放比例時也不會被截斷，儲存 / 取消按鈕固定在底部
+        self.tabs = QTabWidget()
+        pages: list[QWidget] = []
+        for title, groups in (
+            ("下載", (download_group, files_group)),
+            ("一般", (general_group, updates_group, ffmpeg_group)),
+            ("YouTube 登入資訊", (cookies_group,)),
+            ("AI 助理（MCP）", (mcp_group,)),
+        ):
+            page = QWidget()
+            page_layout = QVBoxLayout(page)
+            for group in groups:
+                page_layout.addWidget(group)
+            page_layout.addStretch(1)
+            scroll = QScrollArea()
+            scroll.setWidgetResizable(True)
+            scroll.setFrameShape(QFrame.Shape.NoFrame)
+            scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+            scroll.setWidget(page)
+            self.tabs.addTab(scroll, title)
+            pages.append(page)
+        self.claude_code_command.setCursorPosition(0)  # 顯示指令開頭，不是結尾
+        self.mcp_command.setCursorPosition(0)
         # 欄位與「瀏覽…」等按鈕放在同一列時，左邊的標題不會自動對應到欄位：另外提供給螢幕報讀軟體
         for field, name in (
             (self.download_dir, "下載資料夾"), (self.max_concurrent, "同時下載數量"),
@@ -311,14 +328,14 @@ class SettingsDialog(QDialog):
         ):
             field.setAccessibleName(name)
         # 捲動設定內容時，滑鼠經過下拉選單或數字欄會改到設定值：沒有點選（取得焦點）的欄位不接受滾輪
-        for field in content.findChildren(QComboBox) + content.findChildren(QAbstractSpinBox):
+        for field in self.tabs.findChildren(QComboBox) + self.tabs.findChildren(QAbstractSpinBox):
             field.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
             field.installEventFilter(self)
         layout = QVBoxLayout(self)
-        layout.addWidget(scroll, 1)
+        layout.addWidget(self.tabs, 1)
         layout.addWidget(buttons)
         self._check_ffmpeg()
-        self._fit_to_screen(content)
+        self._fit_to_screen(pages)
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:
         if (event.type() == QEvent.Type.Wheel and isinstance(watched, (QComboBox, QAbstractSpinBox))
@@ -327,13 +344,14 @@ class SettingsDialog(QDialog):
             return True
         return super().eventFilter(watched, event)
 
-    def _fit_to_screen(self, content: QWidget) -> None:
-        """依內容決定高度，但不超過螢幕可用高度的 90%。"""
-        content.setMinimumWidth(self.minimumWidth() - 40)
-        wanted = content.sizeHint().height() + 70
+    def _fit_to_screen(self, pages: list[QWidget]) -> None:
+        """依最高的一頁決定高度，但不超過螢幕可用高度的 90%。"""
+        width = max(self.minimumWidth(), max(page.sizeHint().width() for page in pages) + 48)
+        wanted = max(page.heightForWidth(width - 48) if page.hasHeightForWidth() else page.sizeHint().height()
+                     for page in pages) + 110
         screen = self.screen() or QApplication.primaryScreen()
         limit = int(screen.availableGeometry().height() * 0.9) if screen else wanted
-        self.resize(max(self.minimumWidth(), content.sizeHint().width() + 40), min(wanted, limit))
+        self.resize(width, min(wanted, limit))
 
     def _use_cookie_file_source(self) -> None:
         self.cookies_source.setCurrentIndex(self.cookies_source.findData("file"))

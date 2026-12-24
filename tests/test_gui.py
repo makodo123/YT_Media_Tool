@@ -1,5 +1,6 @@
 """GUI 測試（pytest-qt，offscreen 平台）。使用 FakeDownloader，不連線網路。"""
 
+from itertools import pairwise
 from pathlib import Path
 
 import pytest
@@ -553,7 +554,7 @@ def test_status_text_does_not_repeat_stage(status, stage, expected):
 def test_overall_label_counts_waiting_tasks(window):
     window.url_input.setPlainText("https://youtu.be/aaaaaaaaaaa\nhttps://youtu.be/bbbbbbbbbbb")
     window.add_from_input()
-    assert "共 2 筆：進行中 0、等待 2、" in window.overall_label.text()
+    assert window.overall_label.text().startswith("共 2 筆：等待 2")
 
 
 def test_overall_exclusion_note():
@@ -585,7 +586,7 @@ def test_failed_reason_shown_first_in_details(window, qtbot):
     window.table.selectRow(0)
     window._update_details()
     lines = window.details.toPlainText().splitlines()
-    assert lines[2:4] == ["失敗原因：", "這是私人影片，無法下載。"]
+    assert lines[0] == "失敗原因：這是私人影片，無法下載。"
 
 
 def test_saving_settings_keeps_current_choices(window, monkeypatch, tmp_path):
@@ -1922,7 +1923,7 @@ def test_channel_error_messages_are_about_channels(exc, expected):
 def test_mcp_disabled_message_points_to_the_right_setting():
     from yt_media_tool import mcp_server
 
-    assert "AI 助理（MCP，選用）" in mcp_server.DISABLED_MESSAGE
+    assert "設定 → AI 助理（MCP）" in mcp_server.DISABLED_MESSAGE
 
 
 def _add(window, n=3):
@@ -2488,3 +2489,135 @@ def test_folder_is_not_opened_between_two_tasks(window, qtbot, monkeypatch):
     window._on_task_finished(finished)
     queue._paused = True
     assert opened == []
+
+
+# ---- 版面 ----
+def _add_mixed_tasks(window):
+    """加入各種狀態的任務（不實際下載）。"""
+    states = (TaskStatus.COMPLETED, TaskStatus.DOWNLOADING, TaskStatus.WAITING, TaskStatus.FAILED,
+              TaskStatus.CANCELLED, TaskStatus.WAITING)
+    queue = window.ctx.queue
+    tasks = queue.add_tasks([TaskSpec(f"https://www.youtube.com/watch?v=mix{i:08d}", MediaFormat.MP4, "1080",
+                                      window.folder_edit.text(), title=f"影片名稱 {i}") for i in range(len(states))])
+    for task, status in zip(tasks, states, strict=True):
+        stored = queue._tasks[task.id]
+        stored.status, stored.progress = status, 100 if status is TaskStatus.COMPLETED else 0
+    window.table.queue_model.set_tasks(queue.tasks())
+    window._update_queue_controls()
+    return queue.tasks()
+
+
+@pytest.mark.parametrize("size", [None, (910, 512), (1180, 760)])
+def test_layout_does_not_overlap_and_shows_actions(window, qtbot, size):
+    """縮到最小或在小筆電上：元件不可重疊、至少看得到兩筆任務，操作按鈕不必水平捲動就看得到。"""
+    from PySide6.QtWidgets import QApplication
+
+    from yt_media_tool.gui.queue_table import COL_ACTIONS
+
+    tasks = _add_mixed_tasks(window)
+    window.overall_label.setText("共 6 筆：進行中 1、等待 2、完成 1、失敗 1、取消 1（已暫停）")
+    window.resize(*size) if size else window.resize(window.minimumSizeHint())
+    qtbot.wait(50)
+    window.resize(*size) if size else window.resize(window.minimumSizeHint())
+    QApplication.processEvents()
+
+    def area(widget):
+        return widget.rect().translated(widget.mapTo(window, widget.rect().topLeft()))
+
+    boxes = [window.url_input, window.clip_check, window.quality_combo, window.folder_edit, window.table,
+             window.details, window.pause_button]
+    for upper, lower in pairwise(boxes):
+        assert area(upper).bottom() < area(lower).top(), (upper, lower)
+    assert window.overall_label.height() < 60  # 不可換行成直的一長條
+    table = window.table
+    assert table.viewport().height() >= 2 * table.rowHeight(0)
+    assert table.visualRect(table.queue_model.index(0, COL_ACTIONS)).right() <= table.viewport().width()
+    assert len(tasks) == 6
+
+
+def test_narrow_table_hides_minor_columns_and_restores_widths(window, qtbot):
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    from yt_media_tool.gui.queue_table import COL_ETA, COL_ID, COL_QUALITY, COL_SPEED, COL_TITLE
+
+    tasks = _add_mixed_tasks(window)
+    table = window.table
+    window.resize(1300, 760)
+    qtbot.wait(20)
+    table.setColumnWidth(COL_QUALITY, 200)  # 使用者調整過的欄寬
+    window.resize(window.minimumSizeHint())
+    qtbot.wait(20)
+    assert all(table.isColumnHidden(c) for c in (COL_ETA, COL_ID, COL_SPEED)) and table.columnWidth(COL_QUALITY) < 200
+    # 隱藏第一欄後，點選、鍵盤移動與多選仍正常
+    position = table.visualRect(table.queue_model.index(0, COL_TITLE)).center()
+    QTest.mouseClick(table.viewport(), Qt.MouseButton.LeftButton, pos=position)
+    assert table.selected_task_ids() == [tasks[0].id]
+    QTest.keyClick(table, Qt.Key.Key_Down)
+    assert table.selected_task_ids() == [tasks[1].id] and table.current_task().id == tasks[1].id
+    window.resize(1300, 760)
+    qtbot.wait(20)
+    assert not any(table.isColumnHidden(c) for c in (COL_ETA, COL_ID, COL_SPEED))
+    assert table.columnWidth(COL_QUALITY) == 200
+
+
+def test_row_buttons_and_progress_match_status(window, qtbot, monkeypatch):
+    from yt_media_tool.gui.queue_table import (
+        ACTION_CANCEL, ACTION_LABELS, ACTION_OPEN, ACTION_PLAY, ACTION_RETRY, actions_for, progress_text,
+    )
+
+    tasks = _add_mixed_tasks(window)
+    assert [actions_for(t) for t in tasks] == [[ACTION_PLAY, ACTION_OPEN], [ACTION_CANCEL], [ACTION_CANCEL],
+                                               [ACTION_RETRY], [ACTION_RETRY], [ACTION_CANCEL]]
+    assert [progress_text(t) for t in tasks] == ["100%", "0.0%", "", "", "", ""]
+    assert "開啟檔案位置" in [a.text() for a in window.build_context_menu(tasks[2]).actions()]  # 右鍵仍可開啟資料夾
+    played = []
+    monkeypatch.setattr(window, "play", lambda task: played.append(task.id))
+    window._on_row_action(tasks[0].id, ACTION_PLAY)
+    assert played == [tasks[0].id] and ACTION_LABELS[ACTION_PLAY] == "播放"
+
+
+def test_button_in_last_visible_row_works_in_small_window(window, qtbot):
+    """按下滑鼠會先選取該列：版面不可因此移動，否則放開時按不到按鈕。"""
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    from yt_media_tool.gui.queue_table import COL_ACTIONS
+
+    _add_mixed_tasks(window)
+    window.resize(910, 512)
+    qtbot.wait(50)
+    table = window.table
+    table.scrollToBottom()
+    row = table.queue_model.rowCount() - 1
+    cell = table.visualRect(table.queue_model.index(row, COL_ACTIONS))
+    point = cell.topLeft() + type(cell.topLeft())(14, cell.height() // 2)
+    clicked = []
+    table.actionTriggered.connect(lambda task_id, action: clicked.append(action))
+    QTest.mousePress(table.viewport(), Qt.MouseButton.LeftButton, pos=point)
+    qtbot.wait(50)  # 讓版面有時間重新排列
+    QTest.mouseRelease(table.viewport(), Qt.MouseButton.LeftButton, pos=point)
+    assert clicked == ["cancel"]
+
+
+def test_empty_queue_hides_details_and_counts(window, qtbot):
+    assert not window.details.isVisible() and not window.overall_label.text().startswith("共")
+    window.url_input.setPlainText("https://youtu.be/aaaaaaaaaaa")
+    window.add_from_input()
+    qtbot.waitUntil(lambda: window.details.isVisible(), timeout=1000)
+    window.table.selectAll()
+    window.remove_selected()
+    qtbot.waitUntil(lambda: not window.details.isVisible(), timeout=1000)
+
+
+def test_settings_are_grouped_in_tabs(window, qtbot):
+    dialog = SettingsDialog(window.ctx.settings, window)
+    qtbot.addWidget(dialog)
+    assert [dialog.tabs.tabText(i) for i in range(dialog.tabs.count())] == \
+        ["下載", "一般", "YouTube 登入資訊", "AI 助理（MCP）"]
+    where = {name: next(i for i in range(4) if dialog.tabs.widget(i).isAncestorOf(getattr(dialog, name)))
+             for name in ("download_dir", "clean_titles", "notify", "check_updates", "ffmpeg_dir", "cookies_source",
+                          "mcp_enabled", "auto_channels")}
+    assert where == {"download_dir": 0, "clean_titles": 0, "notify": 1, "check_updates": 1, "ffmpeg_dir": 1,
+                     "cookies_source": 2, "mcp_enabled": 3, "auto_channels": 3}
+    assert dialog.claude_code_command.cursorPosition() == 0

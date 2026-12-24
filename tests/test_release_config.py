@@ -184,3 +184,16 @@ def test_workflow_actions_are_pinned_to_commits():
     folder = Path(__file__).resolve().parents[1] / ".github" / "workflows"
     used = [line for f in folder.glob("*.yml") for line in re.findall(r"uses:\s*(\S+)", f.read_text(encoding="utf-8"))]
     assert used and [u for u in used if not re.fullmatch(r"[\w./-]+@[0-9a-f]{40}", u)] == []
+
+
+def test_theme_images_are_packaged():
+    """樣式用到的圖檔必須存在，而且會放進發行檔。"""
+    import re
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    theme = (root / "src" / "yt_media_tool" / "gui" / "theme.py").read_text(encoding="utf-8")
+    images = set(re.findall(r'"(\w+\.png)"', theme))
+    spec = (root / "packaging" / "yt_media_tool.spec").read_text(encoding="utf-8")
+    assert images == {"check.png", "arrow_down.png"}
+    assert all((root / "assets" / name).is_file() and f'"{name}"' in spec for name in images)

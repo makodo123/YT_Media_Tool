@@ -12,11 +12,11 @@ from pathlib import Path
 from PySide6.QtCore import QByteArray, QObject, Qt, QThreadPool, QTimer, QUrl, Signal
 from PySide6.QtGui import (
     QAction, QCloseEvent, QDesktopServices, QDragEnterEvent, QDropEvent, QGuiApplication, QKeySequence,
-    QShortcut,
+    QPainter, QPaintEvent, QResizeEvent, QShortcut,
 )
 from PySide6.QtWidgets import (
     QApplication, QButtonGroup, QCheckBox, QComboBox, QFileDialog, QGroupBox, QHBoxLayout, QLabel, QLineEdit,
-    QMainWindow, QMenu, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QRadioButton, QSplitter,
+    QMainWindow, QMenu, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QRadioButton, QSizePolicy, QSplitter,
     QSystemTrayIcon, QTextEdit, QVBoxLayout, QWidget,
 )
 
@@ -45,7 +45,7 @@ from yt_media_tool.gui.playlist_dialog import PlaylistGroup, PlaylistPickerDialo
 from yt_media_tool.gui.qt_bridge import QueueEventBridge
 from yt_media_tool.gui.safe_text import plain
 from yt_media_tool.gui.saved_playlists_dialog import SavedPlaylistsDialog
-from yt_media_tool.gui.queue_table import ACTION_CANCEL, ACTION_OPEN, ACTION_RETRY, QueueTableView
+from yt_media_tool.gui.queue_table import ACTION_CANCEL, ACTION_OPEN, ACTION_PLAY, ACTION_RETRY, QueueTableView
 from yt_media_tool.gui import update_dialog
 from yt_media_tool.gui.settings_dialog import MAX_AUTO_DOWNLOADS, RELATIVE_FOLDER_MESSAGE, SettingsDialog
 from yt_media_tool.gui.update_dialog import UpdateDialog, UpdateView
@@ -58,6 +58,8 @@ log = logging.getLogger(__name__)
 
 Targets = list[tuple[MediaFormat, str]]  # 要下載的格式與品質；選「MP4＋MP3」時有兩項
 
+QWIDGETSIZE_MAX = 16777215  # Qt 的「不限制大小」
+COMPACT_HEIGHT = 620  # 視窗高度低於這個值時，縮小網址框與詳細資訊欄，把空間讓給下載佇列
 MAX_PLAYLIST_ITEMS = 500
 PLAYLIST_RETRY_MS = 5000  # 播放清單檔寫入失敗後多久重寫一次
 MAX_PLAYLIST_RETRIES = 24  # 約 2 分鐘；仍失敗時等下一首完成或下次開啟程式
@@ -74,6 +76,23 @@ def _local_time(iso: str) -> str:
         return datetime.fromisoformat(iso).astimezone().strftime("%Y-%m-%d %H:%M:%S")
     except ValueError:
         return iso
+
+
+class ElidedLabel(QLabel):
+    """空間不足時以「…」省略的單行文字；不會換行，也不會把視窗撐寬。text() 與提示仍是完整內容。"""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+
+    def setText(self, text: str) -> None:
+        super().setText(text)
+        self.setToolTip(text)
+
+    def paintEvent(self, event: QPaintEvent) -> None:
+        painter = QPainter(self)
+        text = self.fontMetrics().elidedText(self.text(), Qt.TextElideMode.ElideRight, self.width())
+        painter.drawText(self.rect(), int(self.alignment()), text)
 
 
 class _UpdateSignals(QObject):
@@ -94,6 +113,7 @@ class MainWindow(QMainWindow):
         super().__init__(parent)
         self.ctx = ctx
         self._closing = False
+        self._compact = False
         self._busy_expanding = False
         self._last_completed_dir: str | None = None
         self._details_task_id: int | None = None  # 詳細資訊目前顯示的任務（同一個任務更新時保留捲動位置）
@@ -385,8 +405,7 @@ class MainWindow(QMainWindow):
         self.remove_button.setToolTip("按住 Ctrl / Shift 可多選，Ctrl+A 全選；快捷鍵 Delete。\n"
                                       "只從佇列移除紀錄，不會刪除已下載的檔案；進行中的任務需先取消。")
         self.remove_button.clicked.connect(self.remove_selected)
-        self.overall_label = QLabel()
-        self.overall_label.setWordWrap(True)  # 視窗較窄時換行，不把視窗撐得比螢幕寬
+        self.overall_label = ElidedLabel()
         self.overall_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         self.overall_bar = QProgressBar()
         self.overall_bar.setRange(0, 1000)
@@ -1535,6 +1554,8 @@ class MainWindow(QMainWindow):
             self.ctx.queue.cancel(task_id)
         elif action == ACTION_RETRY:
             self.ctx.queue.retry(task_id)
+        elif action == ACTION_PLAY:
+            self.play(self.ctx.queue.get(task_id))
         elif action == ACTION_OPEN:
             task = self.ctx.queue.get(task_id)
             if task:
@@ -1790,9 +1811,11 @@ class MainWindow(QMainWindow):
             self.overall_bar.setFormat("目前沒有下載")
         state = "（已暫停）" if queue.is_paused else ""
         waiting = progress.total - progress.finished - progress.active
-        self.overall_label.setText(
-            f"共 {progress.total} 筆：進行中 {progress.active}、等待 {waiting}、完成 {progress.completed}、"
-            f"失敗 {progress.failed}、取消 {progress.cancelled}{state}")
+        counts = (("進行中", progress.active), ("等待", waiting), ("完成", progress.completed),
+                  ("失敗", progress.failed), ("取消", progress.cancelled))
+        summary = "、".join(f"{label} {n}" for label, n in counts if n)  # 只列出有的狀態
+        self.overall_label.setText((f"共 {progress.total} 筆：{summary}" if progress.total else "") + state)
+        self._update_details_visibility()
         tasks = self.table.queue_model.tasks()
         total_speed = sum(t.speed or 0 for t in tasks if t.status.is_active)
         self.speed_label.setText(f"總下載速度：{format_speed(total_speed)}" if total_speed else "")
@@ -1804,27 +1827,38 @@ class MainWindow(QMainWindow):
         self.remove_button.setText(f"移除所選（{removable}）" if removable > 1 else "移除所選")
         self.cancel_all_button.setEnabled(progress.total - progress.finished > 0)
 
+    def resizeEvent(self, event: QResizeEvent) -> None:
+        super().resizeEvent(event)
+        # 視窗較矮（例如小筆電加上高縮放比例）時，把高度讓給下載佇列
+        self._compact = event.size().height() < COMPACT_HEIGHT
+        self.url_input.setMaximumHeight(56 if self._compact else 90)
+        self.details.setMaximumHeight(60 if self._compact else QWIDGETSIZE_MAX)
+
+    def _update_details_visibility(self) -> None:
+        """佇列是空的時候收起詳細資訊欄。
+
+        不可依「有沒有選取任務」切換：按下滑鼠選取的瞬間表格會變矮，下方幾列的按鈕在放開時就按不到了。
+        """
+        self.details.setVisible(self.table.queue_model.rowCount() > 0)
+
     def _update_details(self) -> None:
         task = self.table.current_task()
         if task is None:
             self.details.clear()
             return
-        lines = [f"影片名稱：{task.display_title}"]
         failed = task.status is TaskStatus.FAILED and task.error_message
-        if failed:
-            lines += ["", "失敗原因：", task.error_message, ""]
-        lines += [
-            f"網址：{task.url}",
-            f"格式 / 目標品質：{task.media_format.label} {task.quality_text}",
-        ]
+        lines = [f"失敗原因：{task.error_message}", ""] if failed else []  # 最重要的放在最前面，不必捲動就看得到
+        lines.append(f"影片名稱：{task.display_title}")
+        lines.append(f"狀態：{task.status.label}" + (f"（{task.stage}）" if task.stage else "")
+                     + f"　格式：{task.media_format.label} {task.quality_text}")
         if task.is_clip:
             lines.append(f"只下載片段：{task.clip_text.removeprefix('片段 ')}")
         if task.file_name:
             lines.append(f"指定檔名：{task.file_name}")
         if task.actual_quality:
             lines.append(f"實際取得：{task.actual_quality}")
-        lines.append(f"狀態：{task.status.label}" + (f"（{task.stage}）" if task.stage else ""))
         lines.append(f"儲存位置：{task.output_path or task.output_dir}")
+        lines.append(f"網址：{task.url}")
         lines.append(f"建立時間：{_local_time(task.created_at)}　嘗試次數：{task.attempts}")
         if task.completed_at:
             lines.append(f"完成時間：{_local_time(task.completed_at)}")

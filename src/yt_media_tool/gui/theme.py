@@ -27,6 +27,13 @@ QGroupBox::title {{ subcontrol-origin: margin; left: 10px; padding: 0 4px; color
 QPlainTextEdit, QLineEdit, QComboBox, QTextEdit {{
     background: #1e2127; border: 1px solid #3a3f47; border-radius: 4px; padding: 3px; }}
 QPlainTextEdit:focus, QLineEdit:focus, QComboBox:focus {{ border-color: {ACCENT}; }}
+QListWidget {{ background: #1e2127; border: 1px solid #3a3f47; border-radius: 4px; }}
+QTabWidget::pane {{ border: 1px solid #3a3f47; border-radius: 6px; top: -1px; }}
+QTabBar::tab {{ background: transparent; color: #b0b6c0; padding: 7px 16px; border: none;
+    border-bottom: 2px solid transparent; }}
+QTabBar::tab:hover {{ color: #e6e9ee; }}
+QTabBar::tab:selected {{ color: white; border-bottom-color: {ACCENT}; }}
+QTabBar::tab:focus {{ color: #9cc7ff; }}
 QPushButton {{ background: #2f343c; border: 1px solid #454b55; border-radius: 4px; padding: 5px 12px; }}
 QPushButton:hover {{ background: #3a404a; }}
 QPushButton:pressed {{ background: #262a30; }}
@@ -66,13 +73,22 @@ QTreeView::indicator:indeterminate {{ background: #2d4a73; border-color: {ACCENT
 """
 
 
-def _check_mark_rules() -> str:
-    """勾選方塊加上打勾圖示（只靠顏色分辨不夠清楚）；找不到圖檔時維持純色方塊。"""
-    image = paths.bundle_dir() / "assets" / "check.png"
-    if not image.is_file():
-        return ""
-    selectors = ", ".join(f"{view}::indicator:checked" for view in ("QCheckBox", "QTreeView", "QTableView"))
-    return f'{selectors} {{ image: url("{image.as_posix()}"); }}\n'
+def _image_rules() -> str:
+    """需要圖檔的樣式；找不到圖檔時維持沒有圖示的樣式。
+
+    - 勾選方塊加上打勾圖示（只靠顏色分辨不夠清楚）。
+    - 下拉選單的箭頭：Fusion 樣式在深色主題下會在右側畫出黑色邊角，改用自己的箭頭。
+    """
+    rules = ""
+    check = paths.bundle_dir() / "assets" / "check.png"
+    if check.is_file():
+        selectors = ", ".join(f"{view}::indicator:checked" for view in ("QCheckBox", "QTreeView", "QTableView"))
+        rules += f'{selectors} {{ image: url("{check.as_posix()}"); }}\n'
+    arrow = paths.bundle_dir() / "assets" / "arrow_down.png"
+    if arrow.is_file():
+        rules += ("QComboBox::drop-down { border: none; width: 22px; }\n"
+                  f'QComboBox::down-arrow {{ image: url("{arrow.as_posix()}"); width: 10px; height: 10px; }}\n')
+    return rules
 
 
 def apply_dark_theme(app: QApplication) -> None:
@@ -98,4 +114,4 @@ def apply_dark_theme(app: QApplication) -> None:
     app.setPalette(palette)
     if sys.platform.startswith("win"):
         app.setFont(QFont("Microsoft JhengHei UI", 10))
-    app.setStyleSheet(STYLESHEET + _check_mark_rules())
+    app.setStyleSheet(STYLESHEET + _image_rules())
