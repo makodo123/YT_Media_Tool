@@ -895,6 +895,7 @@ THIRD_PARTY_NOTICES.md              第三方授權
 - 連不到 YouTube（代理擋）；`gh` CLI 的 token 無效。GitHub 公開 API（未驗證）可讀 runs / jobs / annotations / releases；job 日誌（`/actions/jobs/<job_id>/logs`）2026-11-01 測試可下載，但不保證一直可用——失敗原因仍以 `ci_run.ps1` / `junit_annotations.py` 轉成註解為主。
 - `windows-ci.yml` 設有 `cancel-in-progress`：CI 跑到一半時再 push 會取消正在跑的那一輪；只改 `.md` / `docs/**` 不會觸發 CI。
 - 直接推送到 `main`（會觸發 CI）。舊的工作分支 `ccr-8a1768df-b3zofa` 內容都已在 `main`，使用者已於 2026-12-25 刪除；`ffmpeg-mirror` 分支保存打包用的 FFmpeg，不可刪除。
+- `main` 有保護規則 `protect-main`（2026-12-25 使用者設定）：禁止刪除與強制推送（force push）；一般推送、CI 與發布不受影響。需要修正已推送的提交時，請新增提交，不要改寫歷史。`ffmpeg-mirror` 由 workflow 強制推送更新，不可套用同樣的規則。
 - 新環境需重建 `.venv` 並安裝 GUI 測試用系統套件（附錄 B），否則 pytest 會因 `libEGL.so.1` 缺失而無法啟動。
 
 ### 流程習慣
