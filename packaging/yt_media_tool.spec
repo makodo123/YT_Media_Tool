@@ -130,6 +130,8 @@ _TRUSTED_ROOTS = [Path(p).resolve() for p in {sys.prefix, sys.base_prefix, str(R
 _unknown = [f"{dest} ← {source}" for dest, source, _kind in a.binaries
             if source and not any(Path(source).resolve().is_relative_to(root) for root in _TRUSTED_ROOTS)]
 if sys.platform.startswith("win") and _unknown:
+    if os.environ.get("GITHUB_ACTIONS") == "true":  # 讓清單直接顯示在執行頁面，不會被大量的打包訊息截斷
+        print("::error title=來源不明的執行檔::" + "%0A".join(_unknown), flush=True)
     raise SystemExit("以下檔案來自建置主機，不是 Python 或已核對的套件，請確認用途後排除：\n" + "\n".join(_unknown))
 
 pyz = PYZ(a.pure)
