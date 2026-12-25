@@ -234,3 +234,11 @@ def test_component_check_detects_discontinued_python():
     assert "停止提供 Windows 版本" in module.python_problems("3.12.10", old)[0]
     assert module.python_problems("3.14.11", [release("3.14.11", "linux", "win32")]) == []
     assert "有新版 3.14.12" in module.python_problems("3.14.11", [release("3.14.12", "linux", "win32")])[0]
+
+
+def test_qt_network_is_not_used():
+    """發行檔已排除 Qt 網路元件（避免帶入版本不受控制的 OpenSSL）：程式不可使用 QtNetwork。"""
+    from pathlib import Path
+
+    source = Path(__file__).resolve().parents[1] / "src"
+    assert [p.name for p in source.rglob("*.py") if "QtNetwork" in p.read_text(encoding="utf-8")] == []

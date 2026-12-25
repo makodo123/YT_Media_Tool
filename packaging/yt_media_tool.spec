@@ -97,7 +97,7 @@ a = Analysis(
     hooksconfig={},
     runtime_hooks=[],
     excludes=["tkinter", "unittest", "pytest", "pytestqt", "PySide6.QtWebEngineCore", "PySide6.QtQml",
-              "PySide6.QtQuick", "PySide6.Qt3DCore", "PySide6.QtMultimedia"],
+              "PySide6.QtQuick", "PySide6.Qt3DCore", "PySide6.QtMultimedia", "PySide6.QtNetwork"],
     noarchive=False,
     optimize=0,
 )
@@ -105,7 +105,10 @@ a = Analysis(
 # opengl32sw.dll：軟體 OpenGL 繪圖（約 20 MB），本程式只使用標準 Widgets，不需要
 # Qt 翻譯檔：只保留繁體中文（標準對話框按鈕使用），其餘語言約 6.5 MB
 KEEP_QT_TRANSLATIONS = {"qtbase_zh_TW.qm", "qt_zh_TW.qm"}
-EXCLUDED_FILES = {"opengl32sw.dll"}
+# Qt 網路功能：本程式的連線都由 Python 進行，用不到。其 TLS 外掛還會讓 PyInstaller 從建置主機的 PATH 帶入
+# 另一份版本不受控制的 OpenSSL（libssl-3-x64.dll、libcrypto-3-x64.dll），一併排除
+EXCLUDED_FILES = {"opengl32sw.dll", "qt6network.dll", "qtuiotouchplugin.dll", "libssl-3-x64.dll", "libcrypto-3-x64.dll"}
+EXCLUDED_QT_PLUGINS = ("/plugins/tls/", "/plugins/networkinformation/")
 
 
 def _keep(entry):
@@ -113,11 +116,21 @@ def _keep(entry):
     name = dest.rsplit("/", 1)[-1]
     if "/translations/" in f"/{dest}" and name.endswith(".qm"):
         return name in KEEP_QT_TRANSLATIONS
+    if any(folder in f"/{dest}" for folder in EXCLUDED_QT_PLUGINS):
+        return False
     return name.lower() not in EXCLUDED_FILES
 
 
 a.datas = [entry for entry in a.datas if _keep(entry)]
 a.binaries = [entry for entry in a.binaries if _keep(entry)]
+
+# 只能包含來自 Python、虛擬環境（已核對雜湊的套件）與本專案的執行檔：PyInstaller 會從 PATH 尋找相依的 DLL，
+# 建置主機上版本不明的檔案不可混進發行檔
+_TRUSTED_ROOTS = [Path(p).resolve() for p in {sys.prefix, sys.base_prefix, str(ROOT)}]
+_unknown = [f"{dest} ← {source}" for dest, source, _kind in a.binaries
+            if source and not any(Path(source).resolve().is_relative_to(root) for root in _TRUSTED_ROOTS)]
+if sys.platform.startswith("win") and _unknown:
+    raise SystemExit("以下檔案來自建置主機，不是 Python 或已核對的套件，請確認用途後排除：\n" + "\n".join(_unknown))
 
 pyz = PYZ(a.pure)
 
