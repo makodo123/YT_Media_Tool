@@ -118,6 +118,10 @@ def _keep(entry):
         return name in KEEP_QT_TRANSLATIONS
     if any(folder in f"/{dest}" for folder in EXCLUDED_QT_PLUGINS):
         return False
+    # Windows 通用 C 執行階段（UCRT）：Windows 10 起由系統提供，官方 Python 也不附；PyInstaller 會從建置主機 PATH 中
+    # 的其他軟體（例如 Java）複製一份進來
+    if name.lower().startswith("api-ms-win-") or name.lower() == "ucrtbase.dll":
+        return False
     return name.lower() not in EXCLUDED_FILES
 
 
@@ -131,7 +135,9 @@ _unknown = [f"{dest} ← {source}" for dest, source, _kind in a.binaries
             if source and not any(Path(source).resolve().is_relative_to(root) for root in _TRUSTED_ROOTS)]
 if sys.platform.startswith("win") and _unknown:
     if os.environ.get("GITHUB_ACTIONS") == "true":  # 讓清單直接顯示在執行頁面，不會被大量的打包訊息截斷
-        print("::error title=來源不明的執行檔::" + "%0A".join(_unknown), flush=True)
+        folders = {str(Path(line.split(" ← ")[1]).parent) for line in _unknown}
+        names = "、".join(line.split(" ← ")[0] for line in _unknown)
+        print(f"::error title=來源不明的執行檔::{'；'.join(sorted(folders))}%0A{names}", flush=True)
     raise SystemExit("以下檔案來自建置主機，不是 Python 或已核對的套件，請確認用途後排除：\n" + "\n".join(_unknown))
 
 pyz = PYZ(a.pure)

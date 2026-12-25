@@ -106,6 +106,7 @@ def main(argv: list[str]) -> int:
         ("未包含其他語言的 Qt 翻譯", not any(p.name != "qtbase_zh_TW.qm" and p.name != "qt_zh_TW.qm"
                                     for p in internal.rglob("*.qm"))),
         ("未包含 opengl32sw.dll", not any(internal.rglob("opengl32sw.dll"))),
+        ("未包含建置主機的 UCRT", not any(internal.rglob("api-ms-win-*.dll"))),
         ("未包含用不到的 Qt 網路元件", not any(internal.rglob("Qt6Network.dll"))),
         ("只有 Python 自己的 OpenSSL", len(list(internal.rglob("libcrypto*.dll"))) <= 1),
         ("未包含 SQLite 資料庫", not list(dist.rglob("*.sqlite3"))),
