@@ -793,7 +793,7 @@ THIRD_PARTY_NOTICES.md              第三方授權
 3. 在 `docs/RELEASE_NOTES.md`（Release 頁面內容來源）的「## 最近更新」**最上面加上 `### vX.Y.Z` 與這一版的白話說明**（`tests/test_release_config.py::test_release_notes_describe_current_version` 會檢查；只保留最近幾版）；同時更新 README 與 `docs/WINDOWS_INTEGRATION_TESTS.md`。
    **README 與 GitHub 簡介每次有新功能都要更新（使用者 2026-12-24 交代「記得要更新」）**：README 要通讀（開頭介紹、功能表、AI 助理、常見問題、已知限制），不能只加功能表；README 會附在安裝包中，要在發布前改好。GitHub 簡介（About）本環境沒有權限修改，要主動給使用者 `gh repo edit` 指令。
    （2026-11-18 使用者發現 v2.9.1～v2.9.3 的 Release 頁面都沒寫改了什麼，才加上這一段；這三個舊 Release 的頁面需使用者自行在 GitHub 編輯補上。）
-4. 推送到 `main`（本環境的工作分支也一併推送），等該 commit 的 Windows CI 兩個工作（測試；打包 EXE 與安裝程式）都 success。
+4. 推送到 `main`，等該 commit 的 Windows CI 三個工作（測試；測試穩定性；打包 EXE 與安裝程式）都 success。
 5. 請使用者開 https://github.com/makodo123/YT_Media_Tool/actions/workflows/release.yml → Run workflow，
    tag 填 `vX.Y.Z-beta.1`；使用者實測無誤後再以 `vX.Y.Z` 發布正式版（程式碼不必再改）。
 6. 用 API 確認 Release 的 4 個附件與 `.sha256` 內容（附錄 B），並更新本文件。
@@ -894,7 +894,7 @@ THIRD_PARTY_NOTICES.md              第三方授權
 - **不能推送 git tag**（代理 403）；**不能建立 / 刪除 GitHub Release**（屬公開動作，需使用者觸發；推 `release/v*` 分支也被拒）。發布一律請使用者按 Run workflow。
 - 連不到 YouTube（代理擋）；`gh` CLI 的 token 無效。GitHub 公開 API（未驗證）可讀 runs / jobs / annotations / releases；job 日誌（`/actions/jobs/<job_id>/logs`）2026-11-01 測試可下載，但不保證一直可用——失敗原因仍以 `ci_run.ps1` / `junit_annotations.py` 轉成註解為主。
 - `windows-ci.yml` 設有 `cancel-in-progress`：CI 跑到一半時再 push 會取消正在跑的那一輪；只改 `.md` / `docs/**` 不會觸發 CI。
-- 本 session 指定的工作分支為 `ccr-8a1768df-b3zofa`；慣例是同時推送到該分支與 `main`（`main` 才會觸發 CI）。
+- 直接推送到 `main`（會觸發 CI）。舊的工作分支 `ccr-8a1768df-b3zofa` 內容都已在 `main`，使用者已於 2026-12-25 刪除；`ffmpeg-mirror` 分支保存打包用的 FFmpeg，不可刪除。
 - 新環境需重建 `.venv` 並安裝 GUI 測試用系統套件（附錄 B），否則 pytest 會因 `libEGL.so.1` 缺失而無法啟動。
 
 ### 流程習慣
