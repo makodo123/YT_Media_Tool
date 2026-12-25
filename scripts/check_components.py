@@ -71,7 +71,8 @@ def main() -> int:
     problems += [f"{name} {version} 有已知漏洞：{', '.join(v['id'] for v in result['vulns'])}"
                  for (name, version), result in zip(packages, results, strict=True) if result.get("vulns")]
     print(f"Python {pinned}、{len(packages)} 個套件")
-    print("\n".join(f"⚠ {problem}" for problem in problems) or "全部都是最新版，沒有已知漏洞")
+    print("\n".join(f"⚠ {problem}" for problem in problems) or "Python 與套件都是最新版，套件沒有已知漏洞")
+    print("注意：Python 本身的漏洞不在檢查範圍，只能確認已是最新的 Windows 版本")
     return 1 if problems else 0
 
 
