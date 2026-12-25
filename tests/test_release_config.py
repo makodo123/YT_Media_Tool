@@ -209,6 +209,7 @@ def test_python_version_has_one_source():
     series = pinned.rsplit(".", 1)[0]
     assert re.fullmatch(r"3\.\d+\.\d+", pinned)
     assert f"| Python | {pinned} |" in (root / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
+    assert f"- Python {pinned}（" in (root / "docs" / "RELEASE_NOTES.md").read_text(encoding="utf-8")
     assert f'requires-python = ">={series},' in (root / "pyproject.toml").read_text(encoding="utf-8")
     assert f"--python-version {series} " in (root / "requirements-lock.txt").read_text(encoding="utf-8")
     assert f"py -{series} " in (root / "scripts" / "setup_windows.bat").read_text(encoding="utf-8")
