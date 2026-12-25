@@ -170,7 +170,7 @@ v2.8.1 改善自動更新的使用體驗：GitHub 查詢額度用完時改用網
 | 嚴重度 | 問題 | 處理 |
 |---|---|---|
 | Medium | 隨附的 Python 是 3.12.10、OpenSSL 3.0.16（2025-02）：Python 3.12 之後只出原始碼，沒有 Windows 版本，修正已到 3.12.16；OpenSSL 之後有 42 個漏洞（High 3 個都在 DTLS / CMS / PKCS7，本程式沒用到）。**之前的審查只比對 PyPI 套件，漏了 Python 本身** | 改用 Python 3.14.11；版本集中在 `.python-version`（CI、發布都讀它），`verify_dist.py` 檢查並在 CI 註記印出隨附的 Python / OpenSSL 版本 |
-| Medium（供應鏈） | PyInstaller 為 Qt 的 TLS 外掛從 **GitHub 建置主機的 PATH** 帶入另一份 OpenSSL（libcrypto-3-x64.dll），版本與來源都不受控制；程式沒有使用 QtNetwork | spec 排除 QtNetwork、tls / networkinformation 外掛與這兩個 DLL；另有 44 個 UCRT 檔案（`api-ms-win-*`、`ucrtbase.dll`）是從主機上的 **Java** 複製來的，Windows 10 起系統內建，一併排除；打包時任何執行檔不是來自 Python、虛擬環境或本專案就中止（`_TRUSTED_ROOTS`）；`verify_dist.py` 也檢查 |
+| Medium（供應鏈） | PyInstaller 為 Qt 的 TLS 外掛從 **GitHub 建置主機的 PATH** 帶入另一份 OpenSSL（libcrypto-3-x64.dll），版本與來源都不受控制；程式沒有使用 QtNetwork | spec 排除 QtNetwork、tls / networkinformation 外掛與這兩個 DLL；另有 43 個 UCRT 檔案（`api-ms-win-*`、`ucrtbase.dll`）是從主機上的 **Java** 複製來的，Windows 10 起系統內建，一併排除；打包時任何執行檔不是來自 Python、虛擬環境或本專案就中止（`_TRUSTED_ROOTS`）；`verify_dist.py` 也檢查 |
 | 流程 | 每次手動比對容易漏 | 新增 `scripts/check_components.py`：Python（含「該系列已沒有 Windows 版本」）、PyPI、OSV |
 | Low（預防） | 資料庫中的播放清單 ID 未驗證就組成網址 | `saved_playlists._parse` 只接受清單 ID 字元 |
 | 沒有問題 | 新功能：18 種惡意清單名稱都存不到下載資料夾以外、文字不會被當成 HTML、竄改的設定不會當掉；實際發布的 zip 沒有機密、資料庫、測試檔；FFmpeg 之後只有零星修正 | |
