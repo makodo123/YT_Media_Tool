@@ -1,6 +1,6 @@
 # YT Media Tool 交接文件
 
-> 更新時間：2026-12-31（v2.15.1 安全審查與開發工具更新已推送，等待 Windows CI 與測試版發布）｜儲存庫：https://github.com/makodo123/YT_Media_Tool （分支 `main`，最新 commit 見 `git log`）
+> 更新時間：2026-12-31（v2.15.1-beta.1 已發布並核對，等待使用者實測）｜儲存庫：https://github.com/makodo123/YT_Media_Tool （分支 `main`，最新 commit 見 `git log`）
 > 使用者以**繁體中文**溝通，請全程使用繁體中文回覆，說明技術選項時用淺白比喻（使用者偏好見附錄 A）。
 
 本文件分五大項：**1. 任務目標**、**2. 已完成的內容與修改的檔案**、**3. 關鍵決定與原因**、
@@ -86,6 +86,7 @@ v2.8.1 改善自動更新的使用體驗：GitHub 查詢額度用完時改用網
 | v2.13.0-beta.1 | 3da2b94 | 預先發行；檢查播放清單的新歌、MP4＋MP3、優先下載；setup.exe 109.5 MB（`715b9370…7f929bf2`）、zip 148.9 MB（`1e94fa91…a2154b47`），sha256 已核對；使用者確認安裝沒問題 |
 | v2.13.1-beta.1 | e742a92 | 預先發行；只記住清單、清單檔被鎖住時補寫；setup.exe 109.5 MB（`895e81fc…5bfdb4e9`）、zip 148.9 MB（`bbdd2a39…20f51b9f`），sha256 已核對；使用者確認安裝沒問題 |
 | v2.14.0-beta.1 | 2cbdd43 | 預先發行；介面調整；setup.exe 109.5 MB（`1fa222d7…878194d7`）、zip 148.9 MB（`8831d607…408a28ed`），sha256 已核對；使用者確認安裝沒問題 |
+| v2.15.1-beta.1 | 6be3b26 | 預先發行；刪除紀錄確實抹除、Inno Setup 6.7.4；CI 52975787495、release run 52977722621；setup.exe 108.6 MB（`d265ae41…32fbe576`）、zip 149.7 MB（`664bf001…ed3c6da0`），sha256 已核對、zip 已拆開檢查；**等待使用者實測** |
 | **v2.15.0** | de447f0 | **正式版（Latest）**；程式碼同 v2.15.0-beta.1；setup.exe 108.6 MB（`5f88b255…475a0473`）、zip 149.7 MB（`4261e3c6…4dd867e4`），sha256 已核對；**使用者安裝正式版後確認無誤** |
 | v2.15.0-beta.1 | c6aa571 | 預先發行；M4A 原始音質、歷史紀錄多選、資料庫 v4；CI 52878244201、release run 52879605442；setup.exe 108.6 MB（`85865f97…d9ab8d6d`）、zip 149.7 MB（`b83aa9e1…abb4a93b`），sha256 已核對、zip 已拆開檢查；使用者確認沒問題 |
 | v2.14.1-beta.1 | ae0001c | 預先發行；Python 3.14.11、OpenSSL 3.5.10、排除建置主機帶入的檔案；setup.exe 108.6 MB（`ed66127e…478a3e62`）、zip 149.7 MB（`1f9dcbeb…0518eea0`），sha256 已核對、zip 已拆開檢查；使用者確認安裝沒問題 |
