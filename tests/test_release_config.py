@@ -80,6 +80,7 @@ def test_ci_installs_hash_locked_and_pinned_tools():
         installs = re.findall(r"pip install [^\n]*", text)
         assert installs and all("--require-hashes -r requirements-lock.txt" in line for line in installs), name
         assert all("--version " in line for line in re.findall(r"choco install [^\n]*", text)), name
+        assert "./scripts/install_innosetup.ps1" in text and "choco install innosetup" not in text, name
     for path in (ROOT / ".github" / "workflows").glob("*.yml"):
         text = path.read_text(encoding="utf-8")
         assert text.count("actions/checkout@") == text.count("persist-credentials: false"), path.name
@@ -243,3 +244,15 @@ def test_qt_network_is_not_used():
 
     source = Path(__file__).resolve().parents[1] / "src"
     assert [p.name for p in source.rglob("*.py") if "QtNetwork" in p.read_text(encoding="utf-8")] == []
+
+
+def test_innosetup_is_verified_before_running():
+    """產生安裝程式的工具：版本固定，執行前先核對雜湊與數位簽章。"""
+    data = (ROOT / "scripts" / "install_innosetup.ps1").read_bytes()
+    assert data.startswith(b"\xef\xbb\xbf")  # Windows PowerShell 5.1 沒有 BOM 時會把中文讀成亂碼
+    text = data.decode("utf-8-sig")
+    version = re.search(r'\$Version = "(6\.\d+\.\d+)"', text).group(1)
+    assert f'$Tag = "is-{version.replace(".", "_")}"' in text
+    assert re.search(r'\$Sha256 = "[0-9a-f]{64}"', text)
+    run = text.index("Start-Process")
+    assert text.index("$actual -ne $Sha256") < run and text.index("Get-AuthenticodeSignature") < run

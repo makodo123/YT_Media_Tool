@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
 from yt_media_tool.core.task_models import (
     STATUS_LABELS, MediaFormat, TaskStatus, quality_label, validate_quality,
 )
+from yt_media_tool.core.url_parser import parse_urls
 from yt_media_tool.gui.safe_text import plain
 from yt_media_tool.gui.theme import STATUS_COLORS
 from yt_media_tool.storage.database import Database
@@ -214,9 +215,14 @@ class HistoryDialog(QDialog):
                 quality = validate_quality(fmt, data["quality"])
             except ValueError:
                 continue
+            if not parse_urls(data["url"]).valid:
+                continue  # 紀錄損壞或被竄改：只下載 YouTube 網址
             items.append(RedownloadItem(data["url"], fmt, quality, data["title"] or ""))
             clips += bool(data.get("is_clip"))
-        if not items or self._on_redownload is None:
+        if self._on_redownload is None:
+            return
+        if not items:
+            self._show_result("選取的紀錄不完整，無法重新下載")
             return
         outcome = self._on_redownload(items)
         if outcome is None:

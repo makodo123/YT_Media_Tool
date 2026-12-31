@@ -36,7 +36,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false  # 不把有寫入權限的 token 留在 .git/config，避免建置中執行的套件取得
 
@@ -84,7 +84,7 @@ jobs:
             Write-Output "::error::標籤 $tag 與程式版本 v$ver 不一致"; exit 1
           }
 
-      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1  # v6.3.0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         if: env.RELEASE_EXISTS != 'true'
         with:
           python-version-file: .python-version
@@ -123,7 +123,8 @@ jobs:
 
       - name: 安裝 Inno Setup
         if: env.RELEASE_EXISTS != 'true'
-        run: choco install innosetup --version 6.7.1 -y --no-progress
+        shell: pwsh
+        run: ./scripts/install_innosetup.ps1
 
       - name: 建立安裝程式
         if: env.RELEASE_EXISTS != 'true'

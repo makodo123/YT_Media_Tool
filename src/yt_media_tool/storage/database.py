@@ -144,6 +144,12 @@ class DatabaseCorruptError(DatabaseError):
     """資料庫檔案已損毀（例如停電、磁碟錯誤）；需改名保留後重新建立。"""
 
 
+def _as_text(value: Any) -> str:
+    if isinstance(value, bytes):
+        return value.decode("utf-8", errors="replace")
+    return "" if value is None else str(value)
+
+
 def set_aside(path: Path) -> Path:
     """把損毀的資料庫（含 -wal / -shm）改名保留，讓程式可以重新建立；回傳改名後的主檔。不刪除任何檔案。"""
     stamp = f"{datetime.now():%Y%m%d-%H%M%S}"
@@ -170,6 +176,8 @@ class Database:
         self._conn.row_factory = sqlite3.Row
         try:
             self._conn.execute("PRAGMA foreign_keys = ON")
+            # SQLite 預設只把刪除的資料標成可重複使用，內容仍留在檔案中：刪除紀錄時一併抹掉
+            self._conn.execute("PRAGMA secure_delete = ON")
             if isinstance(self.path, Path):
                 self._conn.execute("PRAGMA journal_mode = WAL")
             check = self._conn.execute("PRAGMA quick_check(1)").fetchone()
@@ -430,17 +438,50 @@ class Database:
 
     def list_history(self, limit: int = 500) -> list[dict[str, Any]]:
         rows = self._query("SELECT * FROM download_history ORDER BY id DESC LIMIT ?", (int(limit),))
-        return [dict(row) for row in rows]
+        # 資料損壞時文字欄位可能是其他型別：轉成文字，讓歷史紀錄仍可開啟、刪除
+        return [{key: value if key in ("id", "task_id", "is_clip") else _as_text(value)
+                 for key, value in dict(row).items()} for row in rows]
 
     def delete_history(self, history_ids: list[int]) -> int:
         """刪除指定的歷史紀錄（不影響檔案與佇列）；回傳刪除的筆數。"""
+        ids = [(int(i),) for i in history_ids]
         with self.transaction() as conn:
-            return conn.executemany("DELETE FROM download_history WHERE id = ?",
-                                    [(int(i),) for i in history_ids]).rowcount
+            removed = conn.executemany("DELETE FROM download_history WHERE id = ?", ids).rowcount
+        self._erase_deleted(ids)
+        return removed
 
     def clear_history(self) -> None:
         with self.transaction() as conn:
             conn.execute("DELETE FROM download_history")
+        self._erase_deleted(None)
+
+    def _erase_deleted(self, ids: list[tuple[int]] | None) -> None:
+        """使用者刪除紀錄後，不讓內容留在 WAL、檔案的空白頁與升級前的備份中（備份的其他資料保留，仍可還原）。
+
+        ids 為 None 表示全部清除。只是善後：失敗（例如 AI 助理正在讀取）不影響已完成的刪除。"""
+        if not isinstance(self.path, Path):
+            return
+        try:
+            with self._lock:
+                if ids is None:
+                    self._conn.execute("VACUUM")  # 一併清掉舊版程式刪除時留下的內容
+                self._conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()
+        except sqlite3.Error:
+            log.warning("無法清除資料庫中已刪除的內容", exc_info=True)
+        for backup in self.path.parent.glob(f"{self.path.name}.v*-backup"):
+            try:
+                conn = sqlite3.connect(str(backup), timeout=5, isolation_level=None)
+                try:
+                    conn.execute("PRAGMA secure_delete = ON")
+                    if ids is None:
+                        conn.execute("DELETE FROM download_history")
+                        conn.execute("VACUUM")
+                    else:
+                        conn.executemany("DELETE FROM download_history WHERE id = ?", ids)
+                finally:
+                    conn.close()
+            except sqlite3.Error:
+                log.warning("無法清除備份 %s 中的歷史紀錄", backup.name, exc_info=True)
 
     # ---- application_settings ----
     def get_setting(self, key: str, default: Any = None) -> Any:

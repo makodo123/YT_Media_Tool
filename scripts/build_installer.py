@@ -62,7 +62,8 @@ def main() -> int:
         return 1
     iscc = find_iscc()
     if iscc is None:
-        print("找不到 Inno Setup 6 的 ISCC.exe。請安裝：winget install -e --id JRSoftware.InnoSetup", file=sys.stderr)
+        print("找不到 Inno Setup 6 的 ISCC.exe。請安裝：\n"
+              "powershell -ExecutionPolicy Bypass -File scripts\\install_innosetup.ps1", file=sys.stderr)
         return 1
     version = read_version()
     print(f"使用 {iscc} 建置 {version} 安裝程式")

@@ -2739,3 +2739,19 @@ def test_m4a_quality_text(actual, shown):
     from yt_media_tool.gui.queue_table import quality_text
 
     assert quality_text(DownloadTask("u", "m4a", "original", "x", actual_quality=actual)) == shown
+
+
+def test_history_redownload_only_accepts_youtube(window, qtbot, tmp_path):
+    """紀錄被竄改時，重新下載不可接受其他網址。"""
+    from yt_media_tool.gui.history_dialog import HistoryDialog
+
+    for n, url in enumerate(("file:///C:/x", "http://127.0.0.1/", "--exec calc", "ytsearch:x", VIDEO_A), 1):
+        record = _history_task(tmp_path, n, TaskStatus.COMPLETED, f"歌{n}")
+        record.url = url
+        window.ctx.db.add_history(record)
+    dialog = HistoryDialog(window.ctx.db, window, on_redownload=window.redownload)
+    qtbot.addWidget(dialog)
+    dialog.redownload([1, 2, 3, 4])  # 列表是新 → 舊：第 0 列是正常的紀錄
+    assert rows(window) == 0 and "無法重新下載" in dialog.result_label.text()
+    dialog.redownload([0, 1, 2])
+    assert [t.url for t in window.ctx.queue.tasks()] == [VIDEO_A]

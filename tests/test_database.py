@@ -430,6 +430,77 @@ def test_failed_migration_leaves_old_database_untouched(tmp_path, monkeypatch):
         again.close()
 
 
+def _upgraded_with_secret(tmp_path, monkeypatch):
+    """由 v3 升級的資料庫（有升級前的備份），紀錄標題各不相同。"""
+    from yt_media_tool.storage import database as module
+
+    path = tmp_path / "a.sqlite3"
+    monkeypatch.setattr(module, "MIGRATIONS", MIGRATIONS[:3])
+    old = Database(path)
+    old.insert_task(DownloadTask("https://youtu.be/bbbbbbbbbbb", "mp3", "320", "x", title="還在佇列"))
+    ids = [old.add_history(DownloadTask("https://youtu.be/aaaaaaaaaaa", "mp3", "320", "x", id=n,
+                                        title=f"秘密影片{n}號")) for n in range(30)]
+    old.close()
+    monkeypatch.setattr(module, "MIGRATIONS", MIGRATIONS)
+    return Database(path), ids
+
+
+def _files_containing(folder, text):
+    return [p.name for p in sorted(folder.iterdir()) if text.encode() in p.read_bytes()]
+
+
+def test_cleared_history_is_erased_from_every_file(tmp_path, monkeypatch):
+    """使用者清除紀錄後，影片名稱不可留在資料庫檔案的空白頁、WAL 或升級前的備份中。"""
+    database, _ids = _upgraded_with_secret(tmp_path, monkeypatch)
+    assert _files_containing(tmp_path, "秘密影片") == ["a.sqlite3", "a.sqlite3.v3-backup"]
+    database.clear_history()
+    assert _files_containing(tmp_path, "秘密影片") == []
+    database.close()
+    assert _files_containing(tmp_path, "秘密影片") == []
+    conn = sqlite3.connect(tmp_path / "a.sqlite3.v3-backup")  # 備份仍可用來還原
+    try:
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 3
+        assert conn.execute("SELECT title FROM download_tasks").fetchall() == [("還在佇列",)]
+    finally:
+        conn.close()
+
+
+def test_deleted_history_rows_are_erased_but_others_kept(tmp_path, monkeypatch):
+    database, ids = _upgraded_with_secret(tmp_path, monkeypatch)
+    try:
+        assert database.delete_history([ids[7]]) == 1
+        assert _files_containing(tmp_path, "秘密影片7號") == []
+        assert _files_containing(tmp_path, "秘密影片8號") == ["a.sqlite3", "a.sqlite3.v3-backup"]
+        assert len(database.list_history()) == 29
+    finally:
+        database.close()
+
+
+def test_history_is_cleared_even_while_ai_assistant_reads(tmp_path, monkeypatch):
+    """AI 助理（另一個程序）正在讀取時無法壓縮檔案：刪除仍要成功，不可出錯。"""
+    database, _ids = _upgraded_with_secret(tmp_path, monkeypatch)
+    database._conn.execute("PRAGMA busy_timeout = 50")
+    reader = sqlite3.connect(tmp_path / "a.sqlite3", isolation_level=None)
+    try:
+        reader.execute("BEGIN")
+        reader.execute("SELECT COUNT(*) FROM download_history").fetchone()
+        database.clear_history()
+        assert database.list_history() == []
+    finally:
+        reader.close()
+        database.close()
+
+
+def test_damaged_history_rows_are_readable(db):
+    with db.transaction() as conn:
+        conn.execute("INSERT INTO download_history (url, title, media_format, quality, output_path, status, "
+                     "error_message, finished_at) VALUES (?, ?, 'mp3', 5, ?, 'completed', '', ?)",
+                     (b"\xff", b"\xe6\xad\x8c", b"x", 9))
+    row = db.list_history()[0]
+    assert (row["title"], row["quality"], row["output_path"], row["finished_at"]) == ("歌", "5", "x", "9")
+    assert isinstance(row["id"], int)
+
+
 def test_delete_selected_history_only(db):
     ids = [db.add_history(DownloadTask(f"https://youtu.be/{c * 11}", "mp3", "320", "D:/m", id=1, title=c))
            for c in "abc"]
