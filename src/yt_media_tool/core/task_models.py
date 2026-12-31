@@ -63,19 +63,27 @@ class InvalidTransitionError(ValueError):
 class MediaFormat(str, Enum):
     MP4 = "mp4"
     MP3 = "mp3"
+    M4A = "m4a"  # YouTube 的原始音訊（AAC），不重新壓縮
 
     @property
     def label(self) -> str:
         return self.value.upper()
 
+    @property
+    def is_audio(self) -> bool:
+        return self is not MediaFormat.MP4
+
 
 # 品質選項（目標輸出設定）
 MP4_QUALITIES: dict[str, str] = {"720": "720p", "1080": "1080p", "best": "最高可用解析度"}
 MP3_QUALITIES: dict[str, str] = {"128": "128 kbps", "192": "192 kbps", "320": "320 kbps"}
+M4A_ORIGINAL = "original"
+M4A_QUALITIES: dict[str, str] = {M4A_ORIGINAL: "原始音質"}
+_QUALITIES = {MediaFormat.MP4: MP4_QUALITIES, MediaFormat.MP3: MP3_QUALITIES, MediaFormat.M4A: M4A_QUALITIES}
 
 
 def quality_options(media_format: MediaFormat) -> dict[str, str]:
-    return MP4_QUALITIES if media_format is MediaFormat.MP4 else MP3_QUALITIES
+    return _QUALITIES[media_format]
 
 
 def quality_label(media_format: MediaFormat, quality: str) -> str:

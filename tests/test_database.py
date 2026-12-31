@@ -160,7 +160,7 @@ def test_migrates_v2_database_to_add_clip_columns(tmp_path):
     conn.close()
     database = Database(path)
     try:
-        assert database.schema_version == SCHEMA_VERSION == 3
+        assert database.schema_version == SCHEMA_VERSION == 4
         assert [r["output_path"] for r in database.completed_downloads()] == ["D:/m/舊歌.mp3"]  # 舊紀錄不是片段
     finally:
         database.close()
@@ -341,3 +341,97 @@ def test_both_formats_can_be_default(db):
     store.save(AppSettings(default_format=BOTH_FORMATS))
     assert store.load().default_formats() == [MediaFormat.MP4, MediaFormat.MP3]
     assert AppSettings(default_format="mp3").default_formats() == [MediaFormat.MP3]
+
+
+def test_migrates_v3_to_allow_m4a_and_keeps_everything(tmp_path):
+    """v4 重建佇列資料表：所有欄位、索引與流水號都要保留，並可存入 M4A。"""
+    path = tmp_path / "v3.sqlite3"
+    conn = sqlite3.connect(path)
+    for _, statements in MIGRATIONS[:3]:
+        for statement in statements:
+            conn.execute(statement)
+    columns = ("id", "url", "media_format", "quality", "output_dir", "status", "title", "sort_order", "error_message",
+               "output_path", "actual_quality", "attempts", "created_at", "updated_at", "completed_at", "file_name",
+               "clip_start", "clip_end")
+    old = [(5, "https://youtu.be/aaaaaaaaaaa", "mp3", "320", "D:/音樂", "waiting", "晴天", 2, "錯誤", "", "實際", 3,
+            "c1", "u1", "", "自訂檔名", 1.5, None),
+           (7, "https://youtu.be/bbbbbbbbbbb", "mp4", "best", "D:/影片", "completed", "影片", 1, "", "D:/影片/a.mp4",
+            "1080p", 1, "c2", "u2", "d2", "", None, 90.0)]
+    marks = ", ".join("?" * len(columns))
+    conn.executemany(f"INSERT INTO download_tasks ({', '.join(columns)}) VALUES ({marks})", old)
+    conn.execute("INSERT INTO download_tasks (id, url, media_format, quality, output_dir, status, created_at, "
+                 "updated_at) VALUES (40, 'x', 'mp3', '192', 'x', 'failed', '', '')")
+    conn.execute("DELETE FROM download_tasks WHERE id = 40")  # 已刪除的任務：編號不可重複使用
+    conn.execute("PRAGMA user_version = 3")
+    conn.commit()
+    conn.close()
+
+    database = Database(path)
+    try:
+        assert database.schema_version == 4
+        rows = database._query(f"SELECT {', '.join(columns)} FROM download_tasks ORDER BY id")
+        assert [tuple(row) for row in rows] == old
+        names = {row["name"] for row in database._query("SELECT name FROM sqlite_master WHERE type = 'index'")}
+        assert {"idx_tasks_status_order", "idx_history_finished"} <= names
+        added = database.insert_task(DownloadTask("https://youtu.be/ccccccccccc", "m4a", "original", "D:/音樂"))
+        assert added.id == 41
+        assert database.get_task(41).media_format.value == "m4a"
+    finally:
+        database.close()
+    # 升級前的副本：只有一個檔案，內容是舊版程式可以開啟的 v3
+    assert sorted(p.name for p in tmp_path.iterdir() if "backup" in p.name) == ["v3.sqlite3.v3-backup"]
+    conn = sqlite3.connect(tmp_path / "v3.sqlite3.v3-backup")
+    try:
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 3
+        assert conn.execute(f"SELECT {', '.join(columns)} FROM download_tasks ORDER BY id").fetchall() == old
+    finally:
+        conn.close()
+    Database(path).close()  # 已是最新版本：不再備份
+    assert len([p for p in tmp_path.iterdir() if "backup" in p.name]) == 1
+
+
+def test_migration_continues_when_backup_fails(tmp_path, monkeypatch):
+    from yt_media_tool.storage import database as module
+
+    path = tmp_path / "v3.sqlite3"
+    monkeypatch.setattr(module, "MIGRATIONS", MIGRATIONS[:3])
+    Database(path).close()
+    monkeypatch.setattr(module, "MIGRATIONS", MIGRATIONS)
+
+    def locked(*_args):
+        raise PermissionError("被防毒軟體鎖住")
+
+    monkeypatch.setattr(module.os, "replace", locked)
+    database = Database(path)
+    assert database.schema_version == 4
+    database.close()
+    assert not [p.name for p in tmp_path.iterdir() if "backup" in p.name]
+
+
+def test_failed_migration_leaves_old_database_untouched(tmp_path, monkeypatch):
+    """升級途中失敗（例如磁碟已滿）時整個復原，舊資料仍可用。"""
+    from yt_media_tool.storage import database as module
+
+    path = tmp_path / "v3.sqlite3"
+    old = MIGRATIONS[:3]
+    monkeypatch.setattr(module, "MIGRATIONS", old)
+    first = Database(path)
+    first.insert_task(DownloadTask("https://youtu.be/aaaaaaaaaaa", "mp3", "320", "D:/音樂", title="晴天"))
+    first.close()
+    broken = [*MIGRATIONS[3][1][:-1], "INSERT INTO 不存在的資料表 VALUES (1)"]
+    monkeypatch.setattr(module, "MIGRATIONS", [*old, (4, broken)])
+    with pytest.raises(DatabaseError):
+        Database(path)
+    monkeypatch.setattr(module, "MIGRATIONS", MIGRATIONS)
+    again = Database(path)
+    try:
+        assert [t.title for t in again.load_tasks()] == ["晴天"] and again.schema_version == 4
+    finally:
+        again.close()
+
+
+def test_delete_selected_history_only(db):
+    ids = [db.add_history(DownloadTask(f"https://youtu.be/{c * 11}", "mp3", "320", "D:/m", id=1, title=c))
+           for c in "abc"]
+    assert db.delete_history([ids[0], ids[2]]) == 2
+    assert [row["title"] for row in db.list_history()] == ["b"]

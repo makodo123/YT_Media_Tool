@@ -26,6 +26,7 @@ MAX_SEEN = 2000  # 每個清單最多記住幾部看過的影片
 UNAVAILABLE_TITLES = {"[Private video]", "[Deleted video]"}  # 清單中已無法觀看的影片，不算新歌
 
 
+MEDIA_FORMATS = tuple(fmt.value for fmt in MediaFormat)
 _PLAYLIST_ID = re.compile(r"[A-Za-z0-9_-]{2,64}")
 
 
@@ -83,7 +84,7 @@ def _parse(item: Any) -> SavedPlaylist | None:
         return None
     for pair in formats:
         if not (isinstance(pair, list) and len(pair) == 2 and all(isinstance(v, str) for v in pair)
-                and pair[0] in ("mp4", "mp3") and pair[1] in quality_options(MediaFormat(pair[0]))):
+                and pair[0] in MEDIA_FORMATS and pair[1] in quality_options(MediaFormat(pair[0]))):
             return None
     ids = [v for v in seen if isinstance(v, str)] if isinstance(seen, list) else []
     return SavedPlaylist(texts[0], texts[1], formats, texts[2], ids, checked if isinstance(checked, str) else "")

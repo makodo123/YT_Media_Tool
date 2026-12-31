@@ -15,7 +15,7 @@ from pathlib import Path
 log = logging.getLogger(__name__)
 
 # 只開啟本程式產生的媒體檔，避免把可執行檔等交給系統執行
-MEDIA_SUFFIXES = {".mp3", ".mp4"}
+MEDIA_SUFFIXES = {".mp3", ".m4a", ".mp4"}
 
 
 def _windows_select_file(path: Path) -> bool:
@@ -64,7 +64,7 @@ def open_folder(folder: Path) -> bool:
 
 
 def open_media(path: Path) -> bool:
-    """以系統預設播放器開啟下載的 MP3 / MP4；其他類型的檔案一律不開啟。"""
+    """以系統預設播放器開啟下載的 MP3 / M4A / MP4；其他類型的檔案一律不開啟。"""
     path = Path(path)
     return path.suffix.lower() in MEDIA_SUFFIXES and path.is_file() and _open_with_default_app(path)
 

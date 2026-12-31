@@ -162,3 +162,25 @@ def test_read_only_disk_and_interrupted_download_are_explained():
     assert "同名的檔案" in explain_error(FileExistsError(errno.EEXIST, "File exists", "/x"))
     assert "網路連線失敗" in explain_error(
         RuntimeError("ERROR: [download] Got error: 98304 bytes read, 1245515 more expected. Giving up after 5 retries"))
+
+
+@pytest.mark.parametrize("ids,expected", [
+    (["139", "140", "251", "137", "18"], "140"),  # 一般影片：選 AAC 中位元率最高的，不選 Opus
+    (["251", "18"], "251"),  # 沒有 AAC 純音訊：取最好的純音訊再轉換，不下載整部影片
+    (["18"], "18"),
+])
+def test_m4a_selector_prefers_original_aac_audio(ids, expected):
+    import yt_dlp
+
+    formats = {
+        "139": {"ext": "m4a", "acodec": "mp4a.40.5", "vcodec": "none", "abr": 49, "tbr": 49},
+        "140": {"ext": "m4a", "acodec": "mp4a.40.2", "vcodec": "none", "abr": 129, "tbr": 129},
+        "251": {"ext": "webm", "acodec": "opus", "vcodec": "none", "abr": 135, "tbr": 135},
+        "137": {"ext": "mp4", "acodec": "none", "vcodec": "avc1.640028", "height": 1080, "tbr": 4000},
+        "18": {"ext": "mp4", "acodec": "mp4a.40.2", "vcodec": "avc1.42001E", "height": 360, "abr": 96, "tbr": 500},
+    }
+    info = {"id": "x", "title": "x", "extractor": "test", "extractor_key": "Test", "webpage_url": "https://example.com",
+            "formats": [{"format_id": i, "url": f"https://example.com/{i}", "protocol": "https", **formats[i]}
+                        for i in ids]}
+    with yt_dlp.YoutubeDL({"quiet": True, "format": format_selector(MediaFormat.M4A, "original")}) as ydl:
+        assert ydl.process_ie_result(info, download=False)["format_id"] == expected

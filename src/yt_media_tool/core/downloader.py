@@ -181,6 +181,14 @@ class DownloadResult:
     media_info: MediaInfo | None = None
 
 
+@dataclass
+class SourceAudio:
+    """下載到的原始音訊（轉檔前）。"""
+
+    kbps: float | None = None
+    codec: str = ""  # FFprobe 的編碼名稱，例如 aac、opus；空白表示未知
+
+
 @dataclass(frozen=True)
 class DownloadPreferences:
     """每個任務開始時讀取一次的下載偏好設定。"""
@@ -529,7 +537,7 @@ class Downloader:
             file_stem = title
             if prefs.clean_titles:
                 # MP4 常不是歌曲（vlog、教學）：只在標題或 YouTube 歌曲資訊中找得到演出者時才整理，不用頻道名稱補
-                cleaned = clean_title(info, channel_fallback=task.media_format is MediaFormat.MP3)
+                cleaned = clean_title(info, channel_fallback=task.media_format.is_audio)
                 if cleaned is not None:
                     # 歌曲資訊（FFmpegMetadata 優先使用 track / artist）與檔名都用整理後的名稱；佇列仍顯示原標題
                     info["track"] = cleaned.track
@@ -559,7 +567,7 @@ class Downloader:
             while True:
                 finished: set[str] = set()
                 try:
-                    produced, source_kbps = self._run_download(task, info, tools, logger, token, on_progress,
+                    produced, source_audio = self._run_download(task, info, tools, logger, token, on_progress,
                                                                temp_dir, cookie_options, prefs, clip, finished,
                                                                expected_sizes)
                     break
@@ -606,8 +614,10 @@ class Downloader:
                         _drop_single_file_parts(temp_dir)
                     info = fresh
             token.raise_if_cancelled()
-            if task.media_format is MediaFormat.MP3 and source_kbps and "未知" in actual:
-                actual = describe_mp3(task.quality, source_kbps)
+            if task.media_format is MediaFormat.MP3 and source_audio.kbps and "未知" in actual:
+                actual = describe_mp3(task.quality, source_audio.kbps)
+            elif task.media_format is MediaFormat.M4A:
+                actual = describe_m4a(source_audio)
 
             # 先在暫存資料夾中驗證，確認無誤才移到下載資料夾
             on_progress(ProgressUpdate(TaskStatus.PROCESSING, progress=98.0, stage="檢查輸出檔案中"))
@@ -624,7 +634,7 @@ class Downloader:
                 token.raise_if_cancelled()
 
             on_progress(ProgressUpdate(TaskStatus.PROCESSING, progress=99.0, stage="移動檔案中"))
-            ext = "mp4" if task.media_format is MediaFormat.MP4 else "mp3"
+            ext = task.media_format.value
             # 太長時截短標題；片段的時間後綴在最後面，要保留下來才能分辨不同片段
             suffix = clip_file_suffix(*clip) if clip is not None and not task.file_name.strip() else ""
             stem = sanitize_filename(file_stem.removesuffix(suffix), stem_limit - len(suffix)) + suffix
@@ -663,15 +673,15 @@ class Downloader:
                       prefs: DownloadPreferences | None = None,
                       clip: tuple[float, float | None] | None = None,
                       finished_formats: set[str] | None = None,
-                      expected_sizes: list[int | None] | None = None) -> tuple[Path, float | None]:
-        """在暫存資料夾內完成下載與 FFmpeg 後處理，回傳（暫存資料夾中的成品路徑, 原始音訊 kbps）。
+                      expected_sizes: list[int | None] | None = None) -> tuple[Path, SourceAudio]:
+        """在暫存資料夾內完成下載與 FFmpeg 後處理，回傳（暫存資料夾中的成品路徑, 原始音訊的位元率與編碼）。
 
         yt-dlp 的 home 路徑設為任務專屬暫存資料夾，因此 yt-dlp 不會讀取、覆蓋或刪除
         下載資料夾中的任何既有檔案（例如誤把同名的既有檔案當成「已下載」再刪除）。
         """
         aggregator = _ProgressAggregator(expected_sizes or _format_sizes(info))
         last_emit = [0.0]
-        source_audio: dict[str, float | None] = {"kbps": None}
+        source_audio = SourceAudio()
 
         def progress_hook(d: dict) -> None:
             if token.cancelled:
@@ -704,10 +714,15 @@ class Downloader:
             if token.cancelled:
                 raise _HookCancelled()
             name = d.get("postprocessor") or ""
-            if name == "ExtractAudio" and d.get("status") == "started" and source_audio["kbps"] is None:
-                source_audio["kbps"] = self._source_audio_kbps(d.get("info_dict") or {}, tools)
+            if name == "ExtractAudio" and d.get("status") == "started" and source_audio.kbps is None:
+                if task.media_format is MediaFormat.M4A:
+                    self._probe_source_audio(d.get("info_dict") or {}, tools, source_audio)
+                else:
+                    source_audio.kbps = self._source_audio_kbps(d.get("info_dict") or {}, tools)
             if d.get("status") == "started" and name not in SILENT_POSTPROCESSORS:
                 stage = POSTPROCESSOR_STAGES.get(name, f"後處理中（{name}）")
+                if name == "ExtractAudio" and task.media_format is MediaFormat.M4A:
+                    stage = "存成 M4A 中"
                 on_progress(ProgressUpdate(TaskStatus.PROCESSING, progress=DOWNLOAD_PROGRESS_SHARE,
                                            speed=None, eta=None, stage=stage))
 
@@ -738,13 +753,13 @@ class Downloader:
             result = ydl.process_ie_result(info, download=True)
         token.raise_if_cancelled()
 
-        ext = ".mp4" if task.media_format is MediaFormat.MP4 else ".mp3"
+        ext = f".{task.media_format.value}"
         candidates = [Path(item.get("filepath") or "") for item in (result or {}).get("requested_downloads") or []]
         candidates.append(temp_dir / f"media{ext}")
         temp_resolved = temp_dir.resolve()
         for path in candidates:
             if path.suffix.lower() == ext and path.is_file() and path.resolve().parent == temp_resolved:
-                return path, source_audio["kbps"]
+                return path, source_audio
         raise RuntimeError("下載程序結束但找不到輸出檔案")
 
     def _download_subtitle(self, info: dict, tools: ToolInfo, logger, temp_dir: Path,
@@ -789,6 +804,19 @@ class Downloader:
         except converter.MediaProbeError:
             return None
         return bitrate / 1000 if bitrate else None
+
+    @staticmethod
+    def _probe_source_audio(info: dict, tools: ToolInfo, audio: SourceAudio) -> None:
+        """M4A：以 FFprobe 確認下載到的音訊編碼（不是 AAC 就會被轉換）與位元率；讀不到時改用 yt-dlp 的資訊。"""
+        source = info.get("filepath")
+        if source and tools.ffprobe is not None:
+            try:
+                media = converter.probe_media(Path(source), tools.ffprobe)
+                audio.codec = media.audio_codec
+                audio.kbps = media.audio_bitrate / 1000 if media.audio_bitrate else None
+            except converter.MediaProbeError:
+                log.warning("無法讀取原始音訊的編碼", exc_info=True)
+        audio.kbps = audio.kbps or info.get("abr")
 
     @staticmethod
     def _check_writable(directory: Path) -> None:
@@ -863,7 +891,17 @@ def describe_selection(info: dict, media_format: MediaFormat, quality: str) -> s
             text += f"（最高 {heights[-1]}p，可用解析度：{available}）"
         return text
     abr = next((f.get("abr") for f in requested if f.get("abr")), None) or info.get("abr")
+    if media_format is MediaFormat.M4A:
+        return describe_m4a(SourceAudio(kbps=abr))
     return describe_mp3(quality, abr)
+
+
+def describe_m4a(audio: SourceAudio) -> str:
+    kbps = f"約 {round(float(audio.kbps))} kbps" if audio.kbps else ""
+    if audio.codec and audio.codec != "aac":
+        source = "，".join(filter(None, (audio.codec.upper(), kbps)))
+        return f"M4A {converter.M4A_CONVERT_KBPS} kbps（影片沒有 M4A 音訊，已由 {source} 轉換）"
+    return "M4A 原始音質（" + "，".join(filter(None, (kbps, "未重新壓縮"))) + "）"
 
 
 def describe_mp3(quality: str, source_kbps: float | None) -> str:

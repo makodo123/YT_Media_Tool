@@ -39,7 +39,7 @@ from yt_media_tool.core.task_models import (
 from yt_media_tool import mcp_server
 from yt_media_tool.core.url_parser import ParsedUrl, UrlKind, parse_urls
 from yt_media_tool.gui.convert_dialog import ConvertDialog
-from yt_media_tool.gui.history_dialog import HistoryDialog
+from yt_media_tool.gui.history_dialog import HistoryDialog, RedownloadItem
 from yt_media_tool.gui.rename_dialog import RenameDialog
 from yt_media_tool.gui.playlist_dialog import PlaylistGroup, PlaylistPickerDialog
 from yt_media_tool.gui.qt_bridge import QueueEventBridge
@@ -56,6 +56,12 @@ from yt_media_tool.utils import paths, system_open
 
 log = logging.getLogger(__name__)
 
+QUALITY_TOOLTIPS = {
+    MediaFormat.MP4: "目標解析度；原始影片沒有該解析度時會取得最接近的較低解析度，並在佇列中標示實際結果。",
+    MediaFormat.MP3: "目標 MP3 位元率；若原始音源位元率較低，提高輸出位元率不會提升實際音質，"
+                     "佇列中會標示原始音源位元率。",
+    MediaFormat.M4A: "保留 YouTube 的原始音訊，不重新壓縮；實際位元率會顯示在佇列中。",
+}
 Targets = list[tuple[MediaFormat, str]]  # 要下載的格式與品質；選「MP4＋MP3」時有兩項
 
 QWIDGETSIZE_MAX = 16777215  # Qt 的「不限制大小」
@@ -316,17 +322,23 @@ class MainWindow(QMainWindow):
         fmt_rows.addLayout(folder_layout)
         self.mp4_radio = QRadioButton("MP4 影片")
         self.mp3_radio = QRadioButton("MP3 音訊")
+        self.m4a_radio = QRadioButton("M4A 原音")
+        self.m4a_radio.setToolTip("直接保留 YouTube 的原始音訊，不轉成 MP3：音質不會再損失，\n"
+                                  "檔案通常比 320 kbps 的 MP3 小。\n"
+                                  "手機、電腦與多數播放器都能播放；少數較舊的車用音響可能不支援，這時請選 MP3。")
         self.both_radio = QRadioButton("MP4＋MP3")
         self.both_radio.setToolTip("同一部影片同時下載 MP4 影片和 MP3 音樂，會排成兩筆任務。")
         self.format_group = QButtonGroup(self)
         self.format_group.addButton(self.mp4_radio)
         self.format_group.addButton(self.mp3_radio)
+        self.format_group.addButton(self.m4a_radio)
         self.format_group.addButton(self.both_radio)
         self.format_group.buttonToggled.connect(self._on_format_toggled)
         self.quality_combo = QComboBox()
         self.quality_combo.setMinimumWidth(150)
         self.mp3_quality_combo = QComboBox()  # 只在選「MP4＋MP3」時顯示；quality_combo 此時為 MP4 的解析度
         self.mp3_quality_combo.setAccessibleName("MP3 品質")
+        self.mp3_quality_combo.setMinimumWidth(105)  # 「320 kbps」完整顯示
         self.mp3_quality_combo.setVisible(False)
         self.subtitles_check = QCheckBox("下載字幕")
         self.subtitles_check.setToolTip("MP4 一併下載字幕，存成與影片同名的 .srt 檔（播放器會自動載入）。\n"
@@ -346,6 +358,7 @@ class MainWindow(QMainWindow):
         keypad.activated.connect(self.add_button.animateClick)
         fmt_layout.addWidget(self.mp4_radio)
         fmt_layout.addWidget(self.mp3_radio)
+        fmt_layout.addWidget(self.m4a_radio)
         fmt_layout.addWidget(self.both_radio)
         self.quality_combo.setAccessibleName("品質")
         self.folder_edit.setAccessibleName("儲存至（下載資料夾）")
@@ -433,8 +446,7 @@ class MainWindow(QMainWindow):
         s = self.ctx.settings
         format_changed = previous is None or s.default_format != previous.default_format
         if format_changed:
-            {MediaFormat.MP3.value: self.mp3_radio, BOTH_FORMATS: self.both_radio}.get(
-                s.default_format, self.mp4_radio).setChecked(True)
+            self._select_format(s.default_format)
         if format_changed or any(s.default_quality_for(fmt) != previous.default_quality_for(fmt)  # type: ignore[union-attr]
                                  for fmt in self.selected_formats()):
             self._refresh_quality_combo()
@@ -444,9 +456,15 @@ class MainWindow(QMainWindow):
         self.subtitles_check.setChecked(s.download_subtitles)
         self.subtitles_check.blockSignals(False)
 
+    def _select_format(self, value: str) -> None:
+        {MediaFormat.MP3.value: self.mp3_radio, MediaFormat.M4A.value: self.m4a_radio,
+         BOTH_FORMATS: self.both_radio}.get(value, self.mp4_radio).setChecked(True)
+
     def selected_formats(self) -> list[MediaFormat]:
         if self.both_radio.isChecked():
             return [MediaFormat.MP4, MediaFormat.MP3]
+        if self.m4a_radio.isChecked():
+            return [MediaFormat.M4A]
         return [MediaFormat.MP3 if self.mp3_radio.isChecked() else MediaFormat.MP4]
 
     def selected_targets(self) -> Targets:
@@ -471,10 +489,8 @@ class MainWindow(QMainWindow):
             for key, label in quality_options(fmt).items():
                 combo.addItem(label, key)
             combo.setCurrentIndex(max(0, combo.findData(self.ctx.settings.default_quality_for(fmt))))
-            combo.setToolTip(
-                "目標解析度；原始影片沒有該解析度時會取得最接近的較低解析度，並在佇列中標示實際結果。"
-                if fmt is MediaFormat.MP4 else
-                "目標 MP3 位元率；若原始音源位元率較低，提高輸出位元率不會提升實際音質，佇列中會標示原始音源位元率。")
+            combo.setEnabled(combo.count() > 1)  # M4A 只有原始音質，沒有可選的項目
+            combo.setToolTip(QUALITY_TOOLTIPS[fmt])
 
     def open_settings(self) -> None:
         dialog = SettingsDialog(self.ctx.settings, self, channel_resolver=self.ctx.downloader.resolve_channel)
@@ -869,7 +885,7 @@ class MainWindow(QMainWindow):
         if urls:
             self._append_urls("\n".join(urls))
             if choice is not None:  # 預先選好 AI 助理指定的格式與品質；使用者仍可在加入前修改
-                (self.mp3_radio if choice[0] == MediaFormat.MP3.value else self.mp4_radio).setChecked(True)
+                self._select_format(choice[0])
                 if choice[1] is not None:
                     self.quality_combo.setCurrentIndex(max(0, self.quality_combo.findData(choice[1])))
         if urls or auto_note:
@@ -1257,7 +1273,7 @@ class MainWindow(QMainWindow):
             return ""
         if self.ctx.settings.clean_titles:
             cleaned = clean_title({"title": entry.title, "channel": entry.channel},
-                                  channel_fallback=fmt is MediaFormat.MP3)
+                                  channel_fallback=fmt.is_audio)
             if cleaned is not None:
                 return sanitize_filename(cleaned.display)
         return sanitize_filename(entry.title)
@@ -1427,17 +1443,32 @@ class MainWindow(QMainWindow):
         dialog.exec()
         dialog.deleteLater()  # 以主視窗為 parent 的對話框不會自動釋放，反覆開啟會一直占用記憶體
 
-    def redownload(self, url: str, fmt: MediaFormat, quality: str, title: str = "") -> list[DownloadTask]:
-        """從歷史紀錄重新下載：以相同格式與品質加入佇列，存到目前的下載資料夾。"""
+    def redownload(self, items: list[RedownloadItem]) -> tuple[int, int] | None:
+        """從歷史紀錄重新下載：以相同格式與品質加入佇列，存到目前的下載資料夾。
+
+        一次選多筆時，檔案還在的先詢問是否略過（例如誤刪部分檔案後全選重新下載）；只選一筆時不詢問。
+        回傳（加入的筆數, 略過的筆數）；無法加入或使用者取消時回傳 None。"""
         if not self.ctx.current_tools().available:
             self._refresh_dependency_banner()
             QMessageBox.warning(self, "缺少 FFmpeg", converter.FFMPEG_INSTALL_GUIDE)
-            return []
+            return None
         output_dir = self._ensure_output_dir()
         if output_dir is None:
-            return []
-        return self._finish_add([url], [(fmt, quality)], output_dir, [], clear_input=False,
-                                titles={url: title} if title else None, check_downloaded=False)
+            return None
+        specs: list[TaskSpec] = []
+        skipped = 0
+        for item in items:
+            made, repeated = self._make_specs([item.url], [(item.media_format, item.quality)], output_dir,
+                                              titles={item.url: item.title}, pending=specs)
+            specs += made
+            skipped += repeated
+        if len(items) > 1 and specs:
+            existing = self._confirm_already_downloaded(specs)
+            if existing is None:
+                return None
+            specs = [s for s in specs if s not in existing]
+            skipped += len(existing)
+        return len(self._commit_specs(specs, [], clear_input=False)), skipped
 
     def _finish_add(self, urls: list[str], targets: Targets, output_dir: str,
                     notes: list[str], clear_input: bool = True, folders: dict[str, str] | None = None,

@@ -106,6 +106,7 @@ class SettingsDialog(QDialog):
         self.default_format = QComboBox()
         self.default_format.addItem("MP4 影片", MediaFormat.MP4.value)
         self.default_format.addItem("MP3 音訊", MediaFormat.MP3.value)
+        self.default_format.addItem("M4A 原始音質（不轉檔）", MediaFormat.M4A.value)
         self.default_format.addItem("MP4＋MP3（兩種都下載）", BOTH_FORMATS)
         self.default_format.setCurrentIndex(self.default_format.findData(settings.default_format))
         self.mp4_quality = QComboBox()
@@ -124,13 +125,13 @@ class SettingsDialog(QDialog):
         self.keep_history = QCheckBox("保留下載歷史紀錄")
         self.keep_history.setChecked(settings.keep_history)
         self.embed_metadata = QCheckBox("寫入歌名、演出者與封面（以影片縮圖作為封面）")
-        self.embed_metadata.setToolTip("在 MP3 / MP4 檔案中寫入歌名、演出者等資訊並嵌入封面\n"
+        self.embed_metadata.setToolTip("在 MP3 / M4A / MP4 檔案中寫入歌名、演出者等資訊並嵌入封面\n"
                                        "（演出者優先用 YouTube 的歌曲資訊，沒有時用頻道名稱），\n"
                                        "音樂播放器與手機會顯示歌名和封面。")
         self.embed_metadata.setChecked(settings.embed_metadata)
         self.clean_titles = QCheckBox("自動整理歌名（例如「周杰倫 - 晴天」，去掉「Official MV」等字樣）")
         self.clean_titles.setToolTip("檔名與歌曲資訊改用整理後的「演出者 - 歌名」；\n"
-                                     "佇列與歷史紀錄仍顯示 YouTube 原標題。MP3 一律整理；\n"
+                                     "佇列與歷史紀錄仍顯示 YouTube 原標題。MP3 / M4A 一律整理；\n"
                                      "MP4 只在標題中找得到演出者時整理（vlog、教學等影片維持原標題）。\n"
                                      "優先使用 YouTube 提供的歌曲資訊；整理不出合理結果時保留原標題。\n"
                                      "只影響之後的下載。")

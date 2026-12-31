@@ -83,6 +83,11 @@ def _quality_text(task: DownloadTask) -> str:
         if source and "高於原始音源" in actual:
             return f"{task.quality_text} → {source.group(1)} kbps ⚠"
         return task.quality_text
+    if task.media_format is MediaFormat.M4A:
+        if "轉換" in actual:  # 影片沒有 AAC 音訊：不是原始音質
+            return "已轉換 ⚠"
+        source = re.search(r"約 (\d+) kbps", actual)
+        return f"{task.quality_text}（{source.group(1)} kbps）" if source else task.quality_text
     match = re.match(r"(\d+)p", actual)
     if not match:
         return f"{task.quality_text} → {actual.split('（')[0].strip()}"

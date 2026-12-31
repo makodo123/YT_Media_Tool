@@ -62,6 +62,12 @@ def media_server(tmp_path_factory):
     subprocess.run([ffmpeg, "-v", "error", "-f", "lavfi", "-i", "anoisesrc=duration=1500:sample_rate=44100",
                     "-c:a", "pcm_u8", str(root / "long.wav")], check=True)
 
+    # 只有音訊的檔案：M4A（AAC）與 WebM（Opus）
+    subprocess.run([ffmpeg, "-v", "error", "-i", str(root / "sample.mp4"), "-vn", "-c", "copy",
+                    str(root / "audio.m4a")], check=True)
+    subprocess.run([ffmpeg, "-v", "error", "-i", str(root / "sample.mp4"), "-vn", "-c:a", "libopus",
+                    str(root / "opus.webm")], check=True)
+
     # 影片縮圖（YouTube 多為 WebP；本機 FFmpeg 不一定有 WebP 編碼器，改用 PNG 一樣需經過轉檔）
     subprocess.run([ffmpeg, "-v", "error", "-f", "lavfi", "-i", "color=c=red:size=320x180", "-frames:v", "1",
                     str(root / "thumb.png")], check=True)
@@ -176,7 +182,8 @@ def _probe_json(path):
     return json.loads(out)
 
 
-@pytest.mark.parametrize(("fmt", "quality"), [(MediaFormat.MP3, "192"), (MediaFormat.MP4, "720")])
+@pytest.mark.parametrize(("fmt", "quality"), [(MediaFormat.MP3, "192"), (MediaFormat.M4A, "original"),
+                                               (MediaFormat.MP4, "720")])
 def test_embed_title_artist_and_cover(media_server, tmp_path, fmt, quality):
     """寫入歌名、演出者並以縮圖作為封面；暫存的縮圖不得殘留在下載資料夾。"""
     import yt_dlp
@@ -281,7 +288,8 @@ def test_clean_title_used_for_mp3_filename_and_tags(media_server, tmp_path):
     assert kept.output_path.name == "我的日常 vlog.mp4"
 
 
-@pytest.mark.parametrize("fmt,quality", [(MediaFormat.MP3, "192"), (MediaFormat.MP4, "720")])
+@pytest.mark.parametrize("fmt,quality", [(MediaFormat.MP3, "192"), (MediaFormat.M4A, "original"),
+                                         (MediaFormat.MP4, "720")])
 def test_clip_downloads_only_the_requested_range(media_server, real_downloader, tmp_path, fmt, quality):
     t = task(f"{media_server['fast']}/clip.mp4", tmp_path, fmt, quality)
     t.clip_start, t.clip_end = 1.0, 2.5
@@ -457,3 +465,35 @@ def test_cancel_during_long_mp3_conversion_is_immediate(media_server, real_downl
     assert list(out.iterdir()) == []
     thread.join(30)
     assert other and other[0].output_path.is_file()
+
+
+def _audio_packets(path):
+    """音訊封包內容的雜湊：重新壓縮過就會不同。"""
+    return subprocess.run([shutil.which("ffmpeg"), "-v", "error", "-i", str(path), "-map", "0:a:0", "-c", "copy",
+                           "-f", "streamhash", "-hash", "md5", "-"], capture_output=True, text=True, check=True).stdout
+
+
+@pytest.mark.parametrize("source", ["audio.m4a", "sample.mp4"])
+def test_m4a_keeps_original_audio_without_reencoding(media_server, real_downloader, tmp_path, source):
+    from urllib.request import ProxyHandler, build_opener
+
+    url = f"{media_server['fast']}/{source}"
+    original = tmp_path / "來源"
+    original.write_bytes(build_opener(ProxyHandler({})).open(url).read())
+    stages = []
+    result = real_downloader.download(task(url, tmp_path / "out", MediaFormat.M4A, "original"), CancelToken(),
+                                      lambda u: stages.append(u.stage))
+    assert result.output_path.suffix == ".m4a"
+    assert result.media_info.audio_codec == "aac" and not result.media_info.has_video
+    assert _audio_packets(result.output_path) == _audio_packets(original)
+    assert result.actual_quality.startswith("M4A 原始音質（約 ") and "未重新壓縮" in result.actual_quality
+    assert "存成 M4A 中" in stages and "MP3 轉檔中" not in stages
+
+
+def test_m4a_converted_source_is_reported(media_server, real_downloader, tmp_path):
+    """影片沒有 AAC 音訊時要轉換：必須說清楚，不可標示成原始音質。"""
+    result = real_downloader.download(task(f"{media_server['fast']}/opus.webm", tmp_path, MediaFormat.M4A, "original"),
+                                      CancelToken(), lambda u: None)
+    assert result.output_path.name == "opus.m4a" and result.media_info.audio_codec == "aac"
+    assert "原始音質" not in result.actual_quality
+    assert "已由 OPUS" in result.actual_quality and "轉換" in result.actual_quality

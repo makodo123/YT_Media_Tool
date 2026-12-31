@@ -121,7 +121,7 @@ def test_add_urls_only_puts_youtube_urls_into_inbox(data_db):
     ({"urls": ["https://evil.example/x"]}, "沒有可加入的 YouTube 網址"),
     ({"urls": []}, "至少一個"),
     ({"urls": [f"https://youtu.be/{VID}"] * 51}, "最多 50"),
-    ({"urls": [f"https://youtu.be/{VID}"], "format": "wav"}, "mp4 或 mp3"),
+    ({"urls": [f"https://youtu.be/{VID}"], "format": "wav"}, "mp4、mp3 或 m4a"),
     ({"urls": [f"https://youtu.be/{VID}"], "format": "mp4", "quality": "320"}, "quality"),
     ({"urls": [f"https://youtu.be/{VID}"], "quality": "320"}, "quality"),
     ({"urls": [f"https://youtu.be/{VID}"], "format": "mp3", "quality": ["320"]}, "quality"),  # 型別錯誤不是內部錯誤
@@ -237,3 +237,10 @@ def test_client_name_cannot_forge_log_lines(tmp_path):
     server.handle({"jsonrpc": "2.0", "id": 1, "method": "initialize",
                    "params": {"clientInfo": {"name": "Claude\n2026-01-01 [INFO] forged\u202e"}}})
     assert server.client_name == "Claude 2026-01-01 [INFO] forged"
+
+
+def test_m4a_original_format_is_accepted(data_db):
+    call(McpServer(), "add_urls_to_input", format="m4a", quality="original", urls=[f"https://youtu.be/{VID}"])
+    request = take_inbox()[0]
+    assert (request["format"], request["quality"]) == ("m4a", "original")
+    assert mcp_server.valid_quality("m4a", "320") is None and mcp_server.valid_quality("wav", "original") is None

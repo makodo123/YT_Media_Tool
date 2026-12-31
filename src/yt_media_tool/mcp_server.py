@@ -27,7 +27,7 @@ from pathlib import Path
 from typing import Any, BinaryIO
 
 from yt_media_tool import APP_NAME, __version__
-from yt_media_tool.core.task_models import MP3_QUALITIES, MP4_QUALITIES, MediaFormat, TaskStatus, now_iso
+from yt_media_tool.core.task_models import MediaFormat, TaskStatus, now_iso, quality_options
 from yt_media_tool.core.url_parser import parse_urls
 from yt_media_tool.utils import paths, win_job
 
@@ -36,6 +36,7 @@ log = logging.getLogger(__name__)
 SERVER_NAME = "yt-media-tool"
 SUPPORTED_PROTOCOLS = ("2025-06-18", "2025-03-26", "2024-11-05")  # 新 → 舊
 SETTING_KEY = "settings.mcp_enabled"
+MEDIA_FORMATS = tuple(fmt.value for fmt in MediaFormat)
 MAX_URLS_PER_CALL = 50
 MAX_PENDING_FILES = 20
 MAX_INBOX_FILE_BYTES = 256 * 1024
@@ -87,10 +88,12 @@ TOOLS: list[dict[str, Any]] = [
                 "urls": {"type": "array", "items": {"type": "string", "maxLength": 2048},
                          "minItems": 1, "maxItems": MAX_URLS_PER_CALL,
                          "description": "YouTube 網址"},
-                "format": {"type": "string", "enum": ["mp4", "mp3"], "description": "MP4 影片或 MP3 音訊（選填）"},
+                "format": {"type": "string", "enum": list(MEDIA_FORMATS),
+                           "description": "MP4 影片、MP3 音訊，或 M4A 原始音質（不重新壓縮）。選填"},
                 "quality": {"type": "string",
-                            "enum": sorted(set(MP4_QUALITIES) | set(MP3_QUALITIES)),
-                            "description": "MP4：720 / 1080 / best；MP3：128 / 192 / 320（kbps）。選填，需搭配 format"},
+                            "enum": sorted({key for fmt in MediaFormat for key in quality_options(fmt)}),
+                            "description": "MP4：720 / 1080 / best；MP3：128 / 192 / 320（kbps）；M4A：original。"
+                                           "選填，需搭配 format"},
             },
             "required": ["urls"],
             "additionalProperties": False,
@@ -147,7 +150,7 @@ def take_inbox() -> list[dict[str, Any]]:
             continue  # 刪不掉就不處理，避免重複帶入
         if isinstance(data, dict) and isinstance(data.get("urls"), list):
             urls = [u for u in data["urls"] if isinstance(u, str)][:MAX_URLS_PER_CALL]
-            fmt = data.get("format") if data.get("format") in ("mp4", "mp3") else None
+            fmt = data.get("format") if data.get("format") in MEDIA_FORMATS else None
             quality = data.get("quality") if isinstance(data.get("quality"), str) else None
             client = data.get("client") if isinstance(data.get("client"), str) else ""
             requests.append({"urls": urls, "format": fmt, "quality": quality, "client": _one_line(client)})
@@ -168,8 +171,9 @@ def _one_line(text: str, limit: int = 60) -> str:
 def valid_quality(media_format: Any, quality: Any) -> str | None:
     if not isinstance(media_format, str) or not isinstance(quality, str) or not media_format or not quality:
         return None  # 型別不對（例如 AI 助理傳入清單）一律視為無效，不讓伺服器出錯
-    options = MP3_QUALITIES if media_format == MediaFormat.MP3.value else MP4_QUALITIES
-    return quality if quality in options else None
+    if media_format not in MEDIA_FORMATS:
+        return None
+    return quality if quality in quality_options(MediaFormat(media_format)) else None
 
 
 def launch_command() -> list[str]:
@@ -280,12 +284,12 @@ class McpServer:
         if not result.valid:
             reasons = "；".join(f"{i.original}：{i.reason}" for i in result.invalid[:5])
             raise ToolError("沒有可加入的 YouTube 網址。" + (f"（{reasons}）" if reasons else ""))
-        media_format = format if format in ("mp4", "mp3") else None
+        media_format = format if format in MEDIA_FORMATS else None
         if format is not None and media_format is None:
-            raise ToolError("format 只能是 mp4 或 mp3。")
+            raise ToolError("format 只能是 mp4、mp3 或 m4a。")
         chosen_quality = valid_quality(media_format, quality)
         if quality is not None and chosen_quality is None:
-            raise ToolError("quality 不符合格式：MP4 為 720 / 1080 / best，MP3 為 128 / 192 / 320，"
+            raise ToolError("quality 不符合格式：MP4 為 720 / 1080 / best，MP3 為 128 / 192 / 320，M4A 為 original，"
                             "且需同時指定 format。")
         accepted = [p.original for p in result.valid]
         write_inbox(accepted, media_format, chosen_quality, self.client_name or "AI 助理")

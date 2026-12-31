@@ -667,10 +667,15 @@ def test_history_dialog_shows_file_name_search_and_actions(window, qtbot, tmp_pa
     assert not dialog.reveal(rows["已刪除"])
     assert "檔案已不存在" in dialogs.text()
 
+    played = []
+    monkeypatch.setattr(system_open, "open_media", lambda path: played.append(path) or True)
+    assert dialog.play(rows["晴天"]) and played == [song]
+    assert not dialog.play(rows["已刪除"]) and not dialog.play(rows["私人影片"])
+
     labels = [a.text() for a in dialog.build_context_menu(rows["私人影片"]).actions()]
     assert labels == ["複製網址", "重新下載（以相同格式加入佇列）"]
     window.url_input.setPlainText("https://youtu.be/keepthis01")
-    dialog.redownload(rows["私人影片"])
+    dialog.redownload([rows["私人影片"]])
     task = window.ctx.queue.tasks()[0]
     assert (task.url, task.media_format, task.quality, task.title) == (
         "https://www.youtube.com/watch?v=hist0000002", MediaFormat.MP4, "1080", "私人影片")
@@ -1272,7 +1277,7 @@ def test_rename_dialog_user_edited_name(window, qtbot, dialogs, tmp_path):
     dialog.apply()
     assert sorted(p.name for p in folder.iterdir()) == ["周杰倫 - 告白氣球.mp3"]
     assert "已改名 1 個項目" in dialog.summary.text()
-    assert dialog.scan() == 0 and "掃描了 1 個 MP3 / MP4，檔名都已經整理好了" in dialog.summary.text()
+    assert dialog.scan() == 0 and "掃描了 1 個 MP3 / M4A / MP4，檔名都已經整理好了" in dialog.summary.text()
 
 
 def test_playlist_store_follows_renamed_files(db, tmp_path):
@@ -1321,7 +1326,7 @@ def test_rename_mix_folder_syncs_queue_history_and_download_folder(window, qtbot
     dialog = window.open_rename_dialog()
     qtbot.addWidget(dialog)
     assert dialog.table.rowCount() == 1 and dialog.table.item(0, 0).text().startswith("📁 Mix - ")
-    assert "掃描了 1 個 MP3 / MP4：可以整理 1 個合輯資料夾；另有 1 個已經整理好" in dialog.summary.text()
+    assert "掃描了 1 個 MP3 / M4A / MP4：可以整理 1 個合輯資料夾；另有 1 個已經整理好" in dialog.summary.text()
     assert dialog.apply() == 1
 
     new_dir = base / "合輯 - 周深 × 五月天 - 如煙 (5525+2版)"
@@ -1529,9 +1534,11 @@ def test_already_downloaded_ignores_other_format_deleted_files_and_clips(window,
 
 
 def test_redownload_from_history_does_not_ask(window, tmp_path, monkeypatch):
+    from yt_media_tool.gui.history_dialog import RedownloadItem
+
     _history(window, VIDEO, MediaFormat.MP3, tmp_path / "m" / "歌.mp3")
     monkeypatch.setattr(window, "ask_already_downloaded", lambda *a: pytest.fail("重新下載不應詢問"))
-    assert len(window.redownload(VIDEO, MediaFormat.MP3, "192")) == 1
+    assert window.redownload([RedownloadItem(VIDEO, MediaFormat.MP3, "192")]) == (1, 0)
 
 
 def test_playlist_sync_marks_downloaded_and_skips_question(window, qtbot, tmp_path, monkeypatch):
@@ -2621,3 +2628,114 @@ def test_settings_are_grouped_in_tabs(window, qtbot):
     assert where == {"download_dir": 0, "clean_titles": 0, "notify": 1, "check_updates": 1, "ffmpeg_dir": 1,
                      "cookies_source": 2, "mcp_enabled": 3, "auto_channels": 3}
     assert dialog.claude_code_command.cursorPosition() == 0
+
+
+# ---- 歷史紀錄：多選 ----
+@pytest.fixture
+def history(window, qtbot, tmp_path):
+    """三筆已完成的紀錄（舊 → 新：歌1、歌2、歌3），其中歌2 的檔案還在。"""
+    from yt_media_tool.gui.history_dialog import HistoryDialog
+
+    for n in (1, 2, 3):
+        file = tmp_path / f"歌{n}.mp3"
+        window.ctx.db.add_history(_history_task(tmp_path, n, TaskStatus.COMPLETED, f"歌{n}", str(file)))
+    (tmp_path / "歌2.mp3").write_bytes(b"x")
+    dialog = HistoryDialog(window.ctx.db, window, on_redownload=window.redownload)
+    qtbot.addWidget(dialog)
+    dialog.show()
+    return dialog
+
+
+def _history_titles(window):
+    return [row["title"] for row in window.ctx.db.list_history()]
+
+
+def test_history_redownloads_selected_and_offers_to_skip_existing(window, history, monkeypatch):
+    asked = []
+    monkeypatch.setattr(window, "ask_already_downloaded", lambda files, fmt: asked.append(files) or "skip")
+    history.table.selectAll()
+    assert history.redownload_button.text() == "重新下載（3 筆）" and not history.play_button.isEnabled()
+    history.redownload_button.click()
+    assert [[p.name for p in files] for files in asked] == [["歌2.mp3"]]
+    assert [t.title for t in window.ctx.queue.tasks()] == ["歌1", "歌3"]  # 依當初下載的順序
+    assert "已加入 2 筆" in history.result_label.text() and "略過 1 筆" in history.result_label.text()
+
+    monkeypatch.setattr(window, "ask_already_downloaded", lambda *a: None)  # 按「取消」：什麼都不加入
+    history.redownload(history.selected_rows())
+    assert rows(window) == 2
+
+
+def test_history_actions_ignore_rows_hidden_by_search(window, history, monkeypatch):
+    """搜尋後按 Ctrl+A 也會選到看不見的列：刪除與重新下載都不可影響它們。"""
+    history.search.setText("歌2")
+    history.table.selectAll()
+    assert history.selected_rows() == [1] and history.delete_button.text() == "刪除所選紀錄"
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.No)
+    history.delete_button.click()
+    assert _history_titles(window) == ["歌3", "歌2", "歌1"]
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
+    history.delete_button.click()
+    assert _history_titles(window) == ["歌3", "歌1"]
+
+
+def test_history_delete_key_keeps_files(window, history, qtbot, tmp_path, monkeypatch):
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
+    history.activateWindow()
+    qtbot.waitUntil(history.isActiveWindow, timeout=2000)
+    history.table.setFocus()
+    history.table.selectRow(1)
+    QTest.keyClick(history.table, Qt.Key.Key_Delete)
+    qtbot.waitUntil(lambda: _history_titles(window) == ["歌3", "歌1"], timeout=2000)
+    assert (tmp_path / "歌2.mp3").is_file()
+    assert not history.delete_button.isEnabled()  # 刪除後沒有選取任何一筆
+
+
+def test_enter_in_history_search_does_not_press_a_button(window, history, qtbot, monkeypatch):
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: pytest.fail("按 Enter 不應觸發按鈕"))
+    history.table.selectRow(0)
+    QTest.keyClick(history.search, Qt.Key.Key_Return)
+    assert history.isVisible() and rows(window) == 0
+
+
+# ---- M4A 原始音質 ----
+def test_m4a_can_be_selected_and_queued(window):
+    window.m4a_radio.setChecked(True)
+    assert window.selected_targets() == [(MediaFormat.M4A, "original")]
+    assert not window.quality_combo.isEnabled() and window.subtitles_check.isHidden()
+    window.url_input.setPlainText(VIDEO_A)
+    window.add_from_input()
+    task = window.ctx.queue.tasks()[0]
+    assert (task.media_format, task.quality) == (MediaFormat.M4A, "original")
+    window.mp3_radio.setChecked(True)
+    assert window.quality_combo.isEnabled() and window.quality_combo.count() == 3
+
+
+def test_m4a_as_default_format(window, qtbot):
+    from yt_media_tool.gui.settings_dialog import SettingsDialog
+
+    dialog = SettingsDialog(window.ctx.settings, window)
+    qtbot.addWidget(dialog)
+    dialog.default_format.setCurrentIndex(dialog.default_format.findData("m4a"))
+    assert dialog.default_format.currentText().startswith("M4A")
+    window.ctx.settings.default_format = "m4a"
+    assert window.ctx.settings.validated().default_format == "m4a"
+    window._apply_settings_to_ui()
+    assert window.m4a_radio.isChecked()
+
+
+@pytest.mark.parametrize("actual,shown", [
+    ("", "原始音質"),
+    ("M4A 原始音質（約 129 kbps，未重新壓縮）", "原始音質（129 kbps）"),
+    ("M4A 192 kbps（影片沒有 M4A 音訊，已由 OPUS，約 130 kbps 轉換）", "已轉換 ⚠"),
+])
+def test_m4a_quality_text(actual, shown):
+    from yt_media_tool.core.task_models import DownloadTask
+    from yt_media_tool.gui.queue_table import quality_text
+
+    assert quality_text(DownloadTask("u", "m4a", "original", "x", actual_quality=actual)) == shown

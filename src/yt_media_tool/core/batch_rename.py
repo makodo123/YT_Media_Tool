@@ -1,7 +1,7 @@
-"""舊檔案批次整理歌名：把資料夾中已下載的 MP3 / MP4 依「歌名自動整理」規則改名。
+"""舊檔案批次整理歌名：把資料夾中已下載的 MP3 / M4A / MP4 依「歌名自動整理」規則改名。
 
 安全原則：
-- 只處理 .mp3 / .mp4；略過隱藏檔與本程式的暫存資料夾（.ytmt_*）。
+- 只處理 .mp3 / .m4a / .mp4；略過隱藏檔與本程式的暫存資料夾（.ytmt_*）。
 - 先產生預覽（RenamePlan），使用者確認後才改名；同名檔案已存在時改用「 (1)」「 (2)」…，絕不覆蓋。
 - 同名的字幕檔（影片.srt、影片.zh-TW.srt）一併改名，播放器才會繼續自動載入。
 - 同資料夾中的播放清單檔（.m3u8）裡的檔名一併更新。
@@ -28,7 +28,7 @@ from yt_media_tool.utils.paths import sanitize_filename
 
 log = logging.getLogger(__name__)
 
-MEDIA_SUFFIXES = (".mp3", ".mp4")
+MEDIA_SUFFIXES = (".mp3", ".m4a", ".mp4")
 _DUPLICATE_SUFFIX = re.compile(r"^(.*?)\s*\((\d+)\)$")  # 「歌名 (1)」：保留編號
 
 
@@ -76,7 +76,7 @@ def _skip(path: Path, root: Path) -> bool:
 
 
 def media_files(folder: Path, recursive: bool = True) -> list[Path]:
-    """資料夾中的 MP3 / MP4（略過隱藏檔與 .ytmt_* 暫存資料夾）。"""
+    """資料夾中的 MP3 / M4A / MP4（略過隱藏檔與 .ytmt_* 暫存資料夾）。"""
     folder = Path(folder)
     candidates = folder.rglob("*") if recursive else folder.iterdir()
     return sorted(p for p in candidates

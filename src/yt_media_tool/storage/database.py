@@ -79,6 +79,48 @@ MIGRATIONS: list[tuple[int, list[str]]] = [
         # 片段不算「已下載過」整部影片
         "ALTER TABLE download_history ADD COLUMN is_clip INTEGER NOT NULL DEFAULT 0",
     ]),
+    (4, [
+        # 新增 M4A 格式：SQLite 不能直接修改 CHECK，須重建資料表。格式改由程式（MediaFormat）檢查，
+        # 之後新增格式不必再重建
+        """
+        CREATE TABLE download_tasks_v4 (
+            id             INTEGER PRIMARY KEY AUTOINCREMENT,
+            url            TEXT    NOT NULL,
+            media_format   TEXT    NOT NULL,
+            quality        TEXT    NOT NULL,
+            output_dir     TEXT    NOT NULL,
+            status         TEXT    NOT NULL,
+            title          TEXT    NOT NULL DEFAULT '',
+            sort_order     INTEGER NOT NULL DEFAULT 0,
+            error_message  TEXT    NOT NULL DEFAULT '',
+            output_path    TEXT    NOT NULL DEFAULT '',
+            created_at     TEXT    NOT NULL,
+            updated_at     TEXT    NOT NULL,
+            actual_quality TEXT    NOT NULL DEFAULT '',
+            attempts       INTEGER NOT NULL DEFAULT 0,
+            completed_at   TEXT    NOT NULL DEFAULT '',
+            file_name      TEXT    NOT NULL DEFAULT '',
+            clip_start     REAL,
+            clip_end       REAL
+        )
+        """,
+        """
+        INSERT INTO download_tasks_v4 (
+            id, url, media_format, quality, output_dir, status, title, sort_order, error_message, output_path,
+            created_at, updated_at, actual_quality, attempts, completed_at, file_name, clip_start, clip_end)
+        SELECT
+            id, url, media_format, quality, output_dir, status, title, sort_order, error_message, output_path,
+            created_at, updated_at, actual_quality, attempts, completed_at, file_name, clip_start, clip_end
+        FROM download_tasks
+        """,
+        # 沿用原本的流水號：已刪除任務的編號不重複使用（歷史紀錄以編號對應任務）
+        "DELETE FROM sqlite_sequence WHERE name = 'download_tasks_v4'",
+        "INSERT INTO sqlite_sequence (name, seq) "
+        "SELECT 'download_tasks_v4', seq FROM sqlite_sequence WHERE name = 'download_tasks'",
+        "DROP TABLE download_tasks",
+        "ALTER TABLE download_tasks_v4 RENAME TO download_tasks",
+        "CREATE INDEX idx_tasks_status_order ON download_tasks (status, sort_order)",
+    ]),
 ]
 SCHEMA_VERSION = MIGRATIONS[-1][0]
 
@@ -171,6 +213,8 @@ class Database:
         current = self.schema_version
         if current > SCHEMA_VERSION:
             raise DatabaseTooNewError(f"資料庫版本 {current} 比程式支援的版本 {SCHEMA_VERSION} 新，請更新程式")
+        if 0 < current < target:
+            self._backup_before_migration(current)
         for version, statements in MIGRATIONS:
             if current < version <= target:
                 log.info("資料庫 migration：%s -> %s", current, version)
@@ -180,6 +224,29 @@ class Database:
                     # PRAGMA 無法參數化，version 為程式內常數整數
                     conn.execute(f"PRAGMA user_version = {int(version)}")
                 current = version
+
+    def _backup_before_migration(self, version: int) -> None:
+        """升級後舊版程式無法開啟資料庫：先保留一份升級前的副本，需要裝回舊版時可以還原。失敗時不影響升級。"""
+        if not isinstance(self.path, Path):
+            return
+        backup = self.path.with_name(f"{self.path.name}.v{version}-backup")
+        temp = backup.with_name(backup.name + ".tmp")
+        try:
+            temp.unlink(missing_ok=True)
+            copy = sqlite3.connect(str(temp))
+            try:
+                self._conn.backup(copy)
+                copy.execute("PRAGMA journal_mode = DELETE")  # 副本只留一個檔案，不產生 -wal / -shm
+            finally:
+                copy.close()
+            os.replace(temp, backup)
+            log.info("已備份升級前的資料庫：%s", backup.name)
+        except (OSError, sqlite3.Error):
+            log.warning("無法備份升級前的資料庫", exc_info=True)
+            try:
+                temp.unlink(missing_ok=True)
+            except OSError:
+                pass
 
     # ---- download_tasks ----
     @staticmethod
@@ -364,6 +431,12 @@ class Database:
     def list_history(self, limit: int = 500) -> list[dict[str, Any]]:
         rows = self._query("SELECT * FROM download_history ORDER BY id DESC LIMIT ?", (int(limit),))
         return [dict(row) for row in rows]
+
+    def delete_history(self, history_ids: list[int]) -> int:
+        """刪除指定的歷史紀錄（不影響檔案與佇列）；回傳刪除的筆數。"""
+        with self.transaction() as conn:
+            return conn.executemany("DELETE FROM download_history WHERE id = ?",
+                                    [(int(i),) for i in history_ids]).rowcount
 
     def clear_history(self) -> None:
         with self.transaction() as conn:

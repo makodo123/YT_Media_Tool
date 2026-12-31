@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 
 from yt_media_tool.core.cookies import COOKIE_SOURCES, CookieConfig
 from yt_media_tool.core.downloader import CHANNEL_ID, DownloadPreferences
-from yt_media_tool.core.task_models import MP3_QUALITIES, MP4_QUALITIES, MediaFormat
+from yt_media_tool.core.task_models import M4A_ORIGINAL, MP3_QUALITIES, MP4_QUALITIES, MediaFormat
 from yt_media_tool.storage.database import Database
 from yt_media_tool.utils import paths
 
@@ -53,7 +53,7 @@ class AppSettings:
             s.max_concurrent = min(MAX_CONCURRENT, max(MIN_CONCURRENT, int(s.max_concurrent)))
         except (TypeError, ValueError):
             s.max_concurrent = defaults.max_concurrent
-        if s.default_format not in (MediaFormat.MP4.value, MediaFormat.MP3.value, BOTH_FORMATS):
+        if s.default_format not in (*(fmt.value for fmt in MediaFormat), BOTH_FORMATS):
             s.default_format = defaults.default_format
         if not isinstance(s.default_mp3_quality, str) or s.default_mp3_quality not in MP3_QUALITIES:
             s.default_mp3_quality = defaults.default_mp3_quality
@@ -100,7 +100,8 @@ class AppSettings:
         return [MediaFormat(self.default_format)]
 
     def default_quality_for(self, media_format: MediaFormat) -> str:
-        return self.default_mp4_quality if media_format is MediaFormat.MP4 else self.default_mp3_quality
+        return {MediaFormat.MP4: self.default_mp4_quality, MediaFormat.MP3: self.default_mp3_quality,
+                MediaFormat.M4A: M4A_ORIGINAL}[media_format]
 
 
 MAX_AUTO_CHANNELS = 50

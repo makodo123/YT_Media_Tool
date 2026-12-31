@@ -240,15 +240,18 @@ def verify_output(path: Path, media_format: MediaFormat, ffprobe: Path) -> Media
     if not path.is_file() or path.stat().st_size == 0:
         raise MediaProbeError(f"輸出檔案不存在或大小為 0：{path}")
     info = probe_media(path, ffprobe)
-    if media_format is MediaFormat.MP3:
+    if media_format.is_audio:
         if not info.has_audio:
-            raise MediaProbeError("輸出的 MP3 檔案中沒有音訊串流")
+            raise MediaProbeError(f"輸出的 {media_format.label} 檔案中沒有音訊串流")
     elif not info.has_video:
         raise MediaProbeError("輸出的 MP4 檔案中沒有影像串流")
     return info
 
 
 # ---- yt-dlp 格式與後處理設定 ----
+M4A_CONVERT_KBPS = "192"  # 影片沒有 AAC 音訊、必須轉換成 M4A 時的位元率
+
+
 def format_selector(media_format: MediaFormat, quality: str) -> str:
     """回傳 yt-dlp 的格式選擇字串。
 
@@ -257,6 +260,9 @@ def format_selector(media_format: MediaFormat, quality: str) -> str:
     """
     if media_format is MediaFormat.MP3:
         return "bestaudio/best"
+    if media_format is MediaFormat.M4A:
+        # 優先取 AAC 音訊：不必重新壓縮；影片沒有提供時才用其他音訊轉換
+        return "ba[ext=m4a]/ba[acodec^=mp4a]/ba/b[acodec^=mp4a]/b"
     if quality == "best":
         return "bv*+ba[ext=m4a]/bv*+ba/b"
     h = int(quality)
@@ -274,6 +280,9 @@ def postprocessors(media_format: MediaFormat, quality: str, embed_metadata: bool
     （與 yt-dlp 的 --embed-metadata --embed-thumbnail --convert-thumbnails jpg 相同；需配合 writethumbnail）。"""
     if media_format is MediaFormat.MP3:
         pps = [{"key": "FFmpegExtractAudio", "preferredcodec": "mp3", "preferredquality": quality}]
+    elif media_format is MediaFormat.M4A:
+        # 來源已是 AAC 時 yt-dlp 只換容器、不重新壓縮；位元率只在需要轉換（來源不是 AAC）時使用
+        pps = [{"key": "FFmpegExtractAudio", "preferredcodec": "m4a", "preferredquality": M4A_CONVERT_KBPS}]
     else:
         # 若下載到的是單一非 MP4 檔案，轉封裝為 MP4（不重新編碼）
         pps = [{"key": "FFmpegVideoRemuxer", "preferedformat": "mp4"}]

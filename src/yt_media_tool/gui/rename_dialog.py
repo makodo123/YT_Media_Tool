@@ -33,7 +33,7 @@ class RenameDialog(QDialog):
         self._root = Path(start_folder)
         self._last: list[RenameResult] = []
 
-        hint = QLabel("把之前下載、檔名很長的 MP3 / MP4 改成「演出者 - 歌名」；YouTube 合輯資料夾（「Mix - …」）"
+        hint = QLabel("把之前下載、檔名很長的 MP3 / M4A / MP4 改成「演出者 - 歌名」；YouTube 合輯資料夾（「Mix - …」）"
                       "改成「合輯 - 演出者 - 歌名」。\n"
                       "步驟：選資料夾 → 按「掃描」預覽 → 勾選要改的項目（「整理後名稱」可點兩下修改）→ 按「改名」。\n"
                       "只改檔名、不改檔案內容；不會覆蓋同名檔案；同名的字幕檔與播放清單檔會一起改。")
@@ -145,14 +145,14 @@ class RenameDialog(QDialog):
         folder_count = len(plans) - file_count
         scope = "（含子資料夾）" if recursive else ""
         if media_count == 0 and not plans:
-            text = f"這個資料夾{scope}裡沒有 MP3 / MP4 檔案。"
+            text = f"這個資料夾{scope}裡沒有 MP3 / M4A / MP4 檔案。"
         elif not plans:
-            text = f"掃描了 {media_count} 個 MP3 / MP4，檔名都已經整理好了（或無法判斷歌名），不需要改名。"
+            text = f"掃描了 {media_count} 個 MP3 / M4A / MP4，檔名都已經整理好了（或無法判斷歌名），不需要改名。"
         else:
             parts = [f"{file_count} 個檔案"] if file_count else []
             parts += [f"{folder_count} 個合輯資料夾"] if folder_count else []
             tidy = media_count - file_count
-            text = (f"掃描了 {media_count} 個 MP3 / MP4：可以整理 {'、'.join(parts)}"
+            text = (f"掃描了 {media_count} 個 MP3 / M4A / MP4：可以整理 {'、'.join(parts)}"
                     + (f"；另有 {tidy} 個已經整理好。" if tidy else "。"))
         self.summary.setText(text)
         self.summary.setStyleSheet("")

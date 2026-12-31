@@ -1,6 +1,6 @@
 # YT Media Tool 交接文件
 
-> 更新時間：2026-12-25（正式版 v2.14.1，使用者確認安裝無誤；README 已補齊 v2.14 的說明，GitHub 簡介核對後不需修改；目前沒有進行中的開發）｜儲存庫：https://github.com/makodo123/YT_Media_Tool （分支 `main`，最新 commit 見 `git log`）
+> 更新時間：2026-12-31（v2.15.0 開發完成：M4A 原始音質、歷史紀錄多選；等待 Windows CI 與測試版發布）｜儲存庫：https://github.com/makodo123/YT_Media_Tool （分支 `main`，最新 commit 見 `git log`）
 > 使用者以**繁體中文**溝通，請全程使用繁體中文回覆，說明技術選項時用淺白比喻（使用者偏好見附錄 A）。
 
 本文件分五大項：**1. 任務目標**、**2. 已完成的內容與修改的檔案**、**3. 關鍵決定與原因**、
@@ -167,6 +167,16 @@ v2.8.1 改善自動更新的使用體驗：GitHub 查詢額度用完時改用網
 **使用者決定保留所有 beta 版本，不刪除**；2026-11-30 起改為**正式版發布後自動改成草稿（隱藏）**：`release.yml` 的「隱藏已被正式版取代的預先發行版本」步驟，把版本號不超過正式版的 beta 以 `PATCH draft=true` 改成草稿（檔案保留、只有維護者看得到；比正式版新的 beta 不動；失敗不影響發布）。對已發布的正式版標籤再按一次 Run workflow（例如 `v2.11.1`）會略過打包、只執行隱藏，可用來補隱藏舊的 beta。
 
 ### 2.3 各版改了什麼、改了哪些檔（新 → 舊）
+
+**v2.15.0**（使用者：「再看看還能新增甚麼實用功能」，從四項中選了 M4A 原始音質、歷史紀錄更好用；**沒有選**：啟動時自動檢查新歌、用歌名搜尋下載）
+
+| 項目 | 內容 |
+|---|---|
+| M4A 原始音質 | `MediaFormat.M4A`、品質只有 `original`。`converter.format_selector` 優先取 AAC；yt-dlp 的 ExtractAudio 遇到 AAC 只換容器（整合測試比對音訊封包雜湊，確認沒有重新壓縮）；來源不是 AAC 時以 192 kbps 轉換並標示「已轉換 ⚠」（`describe_m4a`，以 FFprobe 判斷編碼）。「MP4＋MP3」維持不變，沒有 MP4＋M4A |
+| 資料庫 v4 | `download_tasks` 的 CHECK 只允許 mp4 / mp3，重建資料表並移除 CHECK（格式改由 `MediaFormat` 驗證，之後加格式不必再改）；保留流水號。升級前自動備份成 `yt_media_tool.sqlite3.v3-backup`，還原步驟在 README 常見問題；已用 v2.14.1 的程式碼實際驗證升級與還原 |
+| 歷史紀錄 | `gui/history_dialog.py`：播放、多選重新下載（`RedownloadItem`；多筆時檔案還在的先詢問）、刪除所選。**搜尋後 Ctrl+A 會選到隱藏的列**，動作一律用 `selected_rows()`（排除隱藏列） |
+| MCP | `format` 可用 m4a、`quality` 為 original |
+| 測試環境 | 鎖定檔是 Windows 用的，在 Linux 安裝後要 `uv pip uninstall pefile`，否則 test_release_config 有一項會失敗；另需 apt 安裝 libegl1 等 Qt 系統元件 |
 
 **v2.14.1**（使用者：「再做一次安全審核」）
 
@@ -764,7 +774,7 @@ THIRD_PARTY_NOTICES.md              第三方授權
 - v2.8.1 正式版已發布，使用者從 v2.8.0 **自動更新**到 v2.8.1 成功，實測無誤。
 - **之後可確認（不急）**：從 v2.9.2 或更舊版本自動更新到 v2.9.3（或下一個正式版）；v2.9.2 起安裝前會再核對一次檢查碼，確認新的更新視窗流程（C27b：下載進度條 → 立即安裝並重新開啟 → 重新開啟後「✓ 更新成功」）。
   若失敗，v2.8.1 起重新開啟後會直接顯示原因，請使用者按「複製詳細資訊」貼過來。
-- **不要建議使用者在正常資料下改裝回舊版**：資料庫已是 v3，v2.7.1 以前的版本打不開（使用者曾遇過「資料庫版本 3 比程式支援的版本 2 新」）。
+- **不要建議使用者在正常資料下改裝回舊版**：資料庫已是 v4，v2.14.1 以前的版本打不開（v3-backup 可還原，見 README）；v3 時 v2.7.1 以前的版本打不開（使用者曾遇過「資料庫版本 3 比程式支援的版本 2 新」）。
 
 之後可能的方向（**皆需使用者決定，未經同意不要做**）：
 
@@ -772,6 +782,7 @@ THIRD_PARTY_NOTICES.md              第三方授權
   - 多次未選：記住上次在主視窗選的格式與品質。
   - 第三次檢查（v2.4.0）未選：自訂檔名格式（例如「演出者 - 標題」）。
   - **2026-12-23 再次詢問，使用者選「維持不加」**：MP3 音量一致、完成後自動睡眠、依章節分割；同次也沒有選「MP3 歌詞檔（.lrc）」。不要再主動提。
+  - 2026-12-31 未選：啟動時自動檢查新歌、用歌名搜尋下載。
   - 「實用小工具」建議中仍未選：依章節分割成多首、音量平衡、全部下載完成後自動睡眠 / 關機、另存影片縮圖。
 - **多線程下載**：v2.11.0 已把同時下載上限提高到 5（使用者選擇，原始規格為 3）。
   - 使用者**沒有選**「單一影片分段同時下載」（yt-dlp `concurrent_fragment_downloads`）：一般 YouTube 影片走 https 直接下載（yt-dlp 的 HttpFD），
@@ -821,7 +832,7 @@ THIRD_PARTY_NOTICES.md              第三方授權
 - **任何改檔名的功能都要呼叫 `MainWindow.on_files_renamed()`**（或同等的 `queue.rename_output_path` 與 `PlaylistFileStore.rename_file`），否則佇列、歷史與播放清單紀錄會指向不存在的檔案。
 - 有勾選框的表格 / 清單一定要有 `::indicator` 樣式（`gui/theme.py` 已涵蓋 QCheckBox、QTreeView、QTableView），否則深色主題下未勾選的框看不到。
 - **YouTube「合輯」（`list=RD…`）不能用 `playlist?list=` 讀取**；讀取清單一律用 `ParsedUrl.playlist_source_url`。
-- **資料庫 schema 已是 v3**：新增欄位只能在 `MIGRATIONS` 附加新版本，不可修改既有版本；舊版程式（v2.7.1 以前）開啟 v3 資料庫會顯示「資料庫版本比程式支援的版本新」（降版時會遇到）。
+- **資料庫 schema 已是 v4（v2.15.0）**：新增欄位只能在 `MIGRATIONS` 附加新版本，不可修改既有版本；舊版程式（v2.7.1 以前）開啟 v3 資料庫會顯示「資料庫版本比程式支援的版本新」（降版時會遇到）。
 - `_TASK_COLUMNS` 與 `_task_values()`、`TaskSpec`、`QueueManager.add_tasks()` 要一起改，否則新欄位不會被保存。
 - **片段的整合測試需要「索引在開頭」的 MP4**（`clip.mp4` 以 `-movflags +faststart` 產生）：測試用的本機 HTTP 伺服器不支援 Range，FFmpeg 跳到中間讀取會失敗（YouTube 支援 Range，實際使用沒問題）。不要改回用 `sample.mp4` 測片段。
 - 片段的檔名後綴與 `actual_quality` 附註以 `clip_range()` 的實際範圍為準（結束超過影片長度時為「結尾」）。
