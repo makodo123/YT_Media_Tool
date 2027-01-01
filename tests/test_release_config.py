@@ -256,3 +256,21 @@ def test_innosetup_is_verified_before_running():
     assert re.search(r'\$Sha256 = "[0-9a-f]{64}"', text)
     run = text.index("Start-Process")
     assert text.index("$actual -ne $Sha256") < run and text.index("Get-AuthenticodeSignature") < run
+
+
+def test_stability_check_shards_cover_every_run():
+    """CI 分成多台主機執行：合起來不可少跑任何一次，且設定的份數要一致。"""
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("stability_check", ROOT / "scripts" / "stability_check.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    everything = module.plan(12, 6)
+    shards = [module.plan(12, 6, f"{i}/3") for i in (1, 2, 3)]
+    assert len(everything) == 18 and sorted(run for shard in shards for run in shard) == sorted(everything)
+    assert [sum(name == "GUI" for name, _ in shard) for shard in shards] == [2, 2, 2]
+    for bad in ("0/3", "4/3", "3", "a/b"):
+        with pytest.raises(ValueError):
+            module.plan(12, 6, bad)
+    ci = (ROOT / ".github" / "workflows" / "windows-ci.yml").read_text(encoding="utf-8")
+    assert "shard: [1, 2, 3]" in ci and "--core 12 --gui 6 --shard ${{ matrix.shard }}/3" in ci

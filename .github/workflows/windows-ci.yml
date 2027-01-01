@@ -20,6 +20,7 @@ env:
   QT_QPA_PLATFORM: offscreen # GUI 測試與 --smoke-test 不需要實體螢幕
   PIP_DISABLE_PIP_VERSION_CHECK: "1"
 
+# 各項工作同時執行以縮短等待時間；全部通過才可以發布
 jobs:
   test:
     name: 測試（Windows / Python 3.14）
@@ -50,6 +51,9 @@ jobs:
 
       - name: 執行 pytest（含本機 HTTP 整合測試，不連線 YouTube）
         run: .venv\Scripts\python.exe -m pytest -ra --junitxml=test-results.xml
+        env:
+          TEMP: ${{ runner.temp }}  # 測試會大量寫入資料庫：使用主機上較快的磁碟
+          TMP: ${{ runner.temp }}
 
       - name: 將失敗測試轉為註解
         if: failure()
@@ -64,10 +68,15 @@ jobs:
           retention-days: 14
 
   # 發布時會重跑全部測試：偶爾才失敗的測試會讓發布中斷。這裡隨機插入延遲反覆執行，提早找出來
+  # 次數多、時間長：分給 3 台主機同時執行（總次數不變）
   stability:
-    name: 測試穩定性（隨機延遲、反覆執行）
+    name: 測試穩定性 ${{ matrix.shard }}/3（隨機延遲、反覆執行）
     runs-on: windows-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false  # 其中一份失敗時仍跑完其他份，才能看到所有不穩定的測試
+      matrix:
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -85,11 +94,13 @@ jobs:
           .venv\Scripts\python.exe -m pip install --require-hashes -r requirements-lock.txt
 
       - name: 反覆執行測試
-        run: .venv\Scripts\python.exe scripts/stability_check.py --core 12 --gui 6
+        run: .venv\Scripts\python.exe scripts/stability_check.py --core 12 --gui 6 --shard ${{ matrix.shard }}/3
+        env:
+          TEMP: ${{ runner.temp }}  # 測試會大量寫入資料庫：使用主機上較快的磁碟
+          TMP: ${{ runner.temp }}
 
   build:
     name: 打包 EXE 與安裝程式（隨附 FFmpeg 與 Deno）
-    needs: test
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
