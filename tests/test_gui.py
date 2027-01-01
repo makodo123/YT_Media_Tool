@@ -2109,7 +2109,8 @@ def choose_all(monkeypatch, window, shown=None):
 
 def finish_queue(window, qtbot):
     window.ctx.queue.resume()
-    qtbot.waitUntil(lambda: all(t.status.is_finished for t in window.ctx.queue.tasks()), timeout=5000)
+    # 只是上限：時間取決於資料庫寫入次數，CI 的磁碟較慢時會明顯變長
+    qtbot.waitUntil(lambda: all(t.status.is_finished for t in window.ctx.queue.tasks()), timeout=20000)
 
 
 def test_both_formats_add_two_tasks_with_own_quality(window, qtbot):
@@ -2863,9 +2864,15 @@ def test_mp4_with_m4a_playlist_files_and_missing_formats(window, qtbot, tmp_path
     window.both_radio.setChecked(True)
     window.mp3_quality_combo.setCurrentIndex(window.mp3_quality_combo.findData("original"))
     window.ctx.settings.playlist_subfolder = False
-    _history(window, "https://www.youtube.com/watch?v=vid00000001", MediaFormat.MP4, tmp_path / "x" / "影片 1.mp4")
+    folder = Path(window.folder_edit.text())
+    _history(window, "https://www.youtube.com/watch?v=vid00000001", MediaFormat.MP4, folder / "影片 1.mp4")
     shown = []
-    choose_all(monkeypatch, window, shown)
+
+    def choose_two(groups, *_):
+        shown.append(groups)
+        return [[e.url for e in groups[0].entries[:2]]]
+
+    monkeypatch.setattr(window, "choose_playlist_entries", choose_two)
     window.url_input.setPlainText("https://www.youtube.com/playlist?list=PLabcdefgh")
     window.add_from_input()
     qtbot.waitUntil(lambda: rows(window) > 0, timeout=5000)
@@ -2873,6 +2880,10 @@ def test_mp4_with_m4a_playlist_files_and_missing_formats(window, qtbot, tmp_path
     first = [t.media_format for t in window.ctx.queue.tasks() if t.url.endswith("vid00000001")]
     assert first == [MediaFormat.M4A]
     finish_queue(window, qtbot)
-    folder = Path(window.folder_edit.text())
-    qtbot.waitUntil(lambda: len(list(folder.glob("*.m3u8"))) == 2, timeout=5000)
-    assert all(any(mark in p.name for mark in ("（MP4）", "（M4A）")) for p in folder.glob("*.m3u8"))
+
+    def songs(mark):  # 清單檔在每首完成後更新，比任務狀態稍晚：等內容完整，不能只等檔案出現
+        return [line for p in folder.glob(f"*（{mark}）.m3u8") for line in p.read_text(encoding="utf-8").splitlines()
+                if not line.startswith("#")]
+    qtbot.waitUntil(lambda: len(songs("MP4")) == 2 and len(songs("M4A")) == 2, timeout=20000)
+    assert songs("MP4") == ["video-1.mp4", "影片 1.mp4"]  # 依清單順序，包含之前已下載的那一首
+    assert songs("M4A") == ["video-2.m4a", "video-3.m4a"]

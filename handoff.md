@@ -863,6 +863,7 @@ THIRD_PARTY_NOTICES.md              第三方授權
 - **YouTube「合輯」（`list=RD…`）不能用 `playlist?list=` 讀取**；讀取清單一律用 `ParsedUrl.playlist_source_url`。
 - **資料庫 schema 已是 v4（v2.15.0）**：新增欄位只能在 `MIGRATIONS` 附加新版本，不可修改既有版本；舊版程式（v2.7.1 以前）開啟 v3 資料庫會顯示「資料庫版本比程式支援的版本新」（降版時會遇到）。
 - `_TASK_COLUMNS` 與 `_task_values()`、`TaskSpec`、`QueueManager.add_tasks()` 要一起改，否則新欄位不會被保存。
+- **GUI 測試的等待時間取決於資料庫寫入次數，不是 CPU**（2027-01-01）：Windows CI 的磁碟較慢，28 次寫入擠在 5 秒內會超時（本機怎麼加 CPU 負載都重現不了，要在 `Database.transaction` 後加延遲才重現）。`finish_queue()` 的上限已放寬到 20 秒；新測試盡量少放任務。
 - **片段的整合測試需要「索引在開頭」的 MP4**（`clip.mp4` 以 `-movflags +faststart` 產生）：測試用的本機 HTTP 伺服器不支援 Range，FFmpeg 跳到中間讀取會失敗（YouTube 支援 Range，實際使用沒問題）。不要改回用 `sample.mp4` 測片段。
 - 片段的檔名後綴與 `actual_quality` 附註以 `clip_range()` 的實際範圍為準（結束超過影片長度時為「結尾」）。
 - `MainWindow.ask_already_downloaded()` 是自訂按鈕的 QMessageBox（`exec()`），測試的 `Dialogs` 攔截不到；**測試一律 monkeypatch `ask_already_downloaded`**，否則會卡住。
