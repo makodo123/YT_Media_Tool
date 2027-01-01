@@ -834,7 +834,7 @@ THIRD_PARTY_NOTICES.md              第三方授權
 3. 在 `docs/RELEASE_NOTES.md`（Release 頁面內容來源）的「## 最近更新」**最上面加上 `### vX.Y.Z` 與這一版的白話說明**（`tests/test_release_config.py::test_release_notes_describe_current_version` 會檢查；只保留最近幾版）；同時更新 README 與 `docs/WINDOWS_INTEGRATION_TESTS.md`。
    **README 與 GitHub 簡介每次有新功能都要更新（使用者 2026-12-24 交代「記得要更新」）**：README 要通讀（開頭介紹、功能表、AI 助理、常見問題、已知限制），不能只加功能表；README 會附在安裝包中，要在發布前改好。GitHub 簡介（About）本環境沒有權限修改，要主動給使用者 `gh repo edit` 指令。
    （2026-11-18 使用者發現 v2.9.1～v2.9.3 的 Release 頁面都沒寫改了什麼，才加上這一段；這三個舊 Release 的頁面需使用者自行在 GitHub 編輯補上。）
-4. 推送到 `main`，等該 commit 的 Windows CI 三個工作（測試；測試穩定性；打包 EXE 與安裝程式）都 success。
+4. 推送到 `main`，等該 commit 的 Windows CI 全部工作（測試；測試穩定性 1/3～3/3；打包 EXE 與安裝程式）都 success，約 4 分鐘。
 5. 請使用者開 https://github.com/makodo123/YT_Media_Tool/actions/workflows/release.yml → Run workflow，
    tag 填 `vX.Y.Z-beta.1`；使用者實測無誤後再以 `vX.Y.Z` 發布正式版（程式碼不必再改）。
 6. 用 API 確認 Release 的 4 個附件與 `.sha256` 內容（附錄 B），並更新本文件。
@@ -864,6 +864,7 @@ THIRD_PARTY_NOTICES.md              第三方授權
 - **YouTube「合輯」（`list=RD…`）不能用 `playlist?list=` 讀取**；讀取清單一律用 `ParsedUrl.playlist_source_url`。
 - **資料庫 schema 已是 v4（v2.15.0）**：新增欄位只能在 `MIGRATIONS` 附加新版本，不可修改既有版本；舊版程式（v2.7.1 以前）開啟 v3 資料庫會顯示「資料庫版本比程式支援的版本新」（降版時會遇到）。
 - `_TASK_COLUMNS` 與 `_task_values()`、`TaskSpec`、`QueueManager.add_tasks()` 要一起改，否則新欄位不會被保存。
+- **CI 加速（2027-01-02，使用者反映太久）**：7 分 37 秒 → 4 分 6 秒，檢查內容與次數不變。穩定性測試以 `--shard` 分 3 台主機、打包不再等測試完成、測試的 `TEMP` 改用 `runner.temp`（D 槽，pytest 92 → 45 秒）。現在最久的是打包（約 4 分鐘，主要是壓縮與安裝測試）。發布流程只套用 `TEMP`，仍是單一工作依序執行（測試沒過就不會發布）。
 - **GUI 測試的等待時間取決於資料庫寫入次數，不是 CPU**（2027-01-01）：Windows CI 的磁碟較慢，28 次寫入擠在 5 秒內會超時（本機怎麼加 CPU 負載都重現不了，要在 `Database.transaction` 後加延遲才重現）。`finish_queue()` 的上限已放寬到 20 秒；新測試盡量少放任務。
 - **片段的整合測試需要「索引在開頭」的 MP4**（`clip.mp4` 以 `-movflags +faststart` 產生）：測試用的本機 HTTP 伺服器不支援 Range，FFmpeg 跳到中間讀取會失敗（YouTube 支援 Range，實際使用沒問題）。不要改回用 `sample.mp4` 測片段。
 - 片段的檔名後綴與 `actual_quality` 附註以 `clip_range()` 的實際範圍為準（結束超過影片長度時為「結尾」）。

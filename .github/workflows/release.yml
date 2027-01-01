@@ -105,6 +105,9 @@ jobs:
         if: env.RELEASE_EXISTS != 'true'
         shell: pwsh
         run: ./scripts/ci_run.ps1 -Title "pytest" -Command ".venv\Scripts\python.exe -m pytest -q -ra --junitxml=test-results.xml"
+        env:
+          TEMP: ${{ runner.temp }}  # 測試會大量寫入資料庫：使用主機上較快的磁碟
+          TMP: ${{ runner.temp }}
 
       - name: 將失敗測試轉為註解
         if: failure()
