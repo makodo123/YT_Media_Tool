@@ -3,6 +3,7 @@
 from itertools import pairwise
 from pathlib import Path
 
+import dataclasses
 import pytest
 
 pytest.importorskip("PySide6")
@@ -2755,3 +2756,123 @@ def test_history_redownload_only_accepts_youtube(window, qtbot, tmp_path):
     assert rows(window) == 0 and "無法重新下載" in dialog.result_label.text()
     dialog.redownload([0, 1, 2])
     assert [t.url for t in window.ctx.queue.tasks()] == [VIDEO_A]
+
+
+# ---- 播放清單中無法下載的影片 ----
+def _group_with_private(downloaded=()):
+    from yt_media_tool.core.downloader import PlaylistEntry
+    from yt_media_tool.gui.playlist_dialog import PlaylistGroup
+
+    titles = {"a": "歌A", "b": "[Private video]", "c": "[Deleted video]", "d": "歌D"}
+    entries = [PlaylistEntry(f"https://www.youtube.com/watch?v={k * 11}", t, k * 11) for k, t in titles.items()]
+    return PlaylistGroup("清單", entries, playlist_id="PLabcdefgh",
+                         downloaded={e.url: "D:/x.mp3" for e in entries if e.video_id[0] in downloaded})
+
+
+def test_private_and_deleted_videos_are_never_selected(qtbot):
+    from PySide6.QtCore import Qt
+    from yt_media_tool.gui.playlist_dialog import COL_NAME, COL_STATUS, COL_TITLE, PlaylistPickerDialog
+
+    dialog = PlaylistPickerDialog([_group_with_private()], 500)
+    qtbot.addWidget(dialog)
+    songs = [f"https://www.youtube.com/watch?v={k * 11}" for k in "ad"]
+    assert dialog.selected_urls() == songs and dialog.count_label.text() == "已選 2 / 2 部"
+    top = dialog.tree.topLevelItem(0)
+    private = top.child(1)
+    assert private.text(COL_STATUS) == "無法觀看" and private.isDisabled()
+    dialog._set_visible_checked(False)
+    assert dialog.selected_urls() == []
+    dialog._set_visible_checked(True)
+    assert dialog.selected_urls() == songs
+    top.setCheckState(COL_TITLE, Qt.CheckState.Unchecked)
+    top.setCheckState(COL_TITLE, Qt.CheckState.Checked)  # 直接勾選整個清單
+    assert dialog.selected_urls() == songs and dialog.selected_by_group() == [songs]
+    dialog._edit_name(private, COL_NAME)
+    assert dialog.tree.state() != dialog.tree.State.EditingState
+    assert dialog.ok_button.text() == "加入 2 部"
+
+
+def test_playlist_counts_as_downloaded_despite_private_videos(qtbot):
+    """清單中有私人影片時，其餘都下載過也要能提示「只記住清單」。"""
+    from PySide6.QtWidgets import QLabel
+    from yt_media_tool.gui.playlist_dialog import PlaylistPickerDialog
+
+    assert _group_with_private("ad").all_downloaded()
+    assert not _group_with_private("a").all_downloaded() and not _group_with_private().all_downloaded()
+    assert _group_with_private("abd").unavailable() == {"https://www.youtube.com/watch?v=" + "c" * 11}  # 有檔案的不算
+    dialog = PlaylistPickerDialog([_group_with_private("ad")], 500)
+    qtbot.addWidget(dialog)
+    hint = "\n".join(label.text() for label in dialog.findChildren(QLabel))
+    assert "其中 2 部是私人或已刪除的影片" in hint and "請按「只記住清單」" in hint
+
+
+def test_clearing_history_warns_about_reminders(window, history, dialogs):
+    history._clear()
+    assert "清除後無法復原" in dialogs.text() and "不會再提醒「已經下載過」" in dialogs.text()
+    assert history.result_label.text() == "已清除全部紀錄" and _history_titles(window) == []
+
+
+def test_remove_channel_needs_a_selection(window, qtbot):
+    from PySide6.QtWidgets import QPushButton
+    from yt_media_tool.gui.settings_dialog import SettingsDialog
+
+    window.ctx.settings.mcp_auto_channels = [{"id": "UC" + "a" * 22, "name": "我的頻道"}]
+    dialog = SettingsDialog(window.ctx.settings, window)
+    qtbot.addWidget(dialog)
+    button = next(b for b in dialog.findChildren(QPushButton) if b.text() == "移除")
+    assert not button.isEnabled()
+    dialog.auto_channels.item(0).setSelected(True)
+    assert button.isEnabled()
+    button.click()
+    assert dialog.auto_channels.count() == 0 and not button.isEnabled()
+
+
+# ---- MP4＋M4A 同時下載 ----
+def test_mp4_with_m4a(window, qtbot, tmp_path):
+    window.both_radio.setChecked(True)
+    assert window.both_radio.text() == "MP4＋MP3" and window.mp3_quality_combo.currentData() == "192"
+    window.mp3_quality_combo.setCurrentIndex(window.mp3_quality_combo.findData("original"))
+    assert window.both_radio.text() == "MP4＋M4A"
+    assert window.selected_targets() == [(MediaFormat.MP4, "1080"), (MediaFormat.M4A, "original")]
+    window.url_input.setPlainText(VIDEO_A)
+    window.add_from_input()
+    assert [(t.media_format, t.quality) for t in window.ctx.queue.tasks()] == [
+        (MediaFormat.MP4, "1080"), (MediaFormat.M4A, "original")]
+    window.mp3_radio.setChecked(True)  # 只下載 MP3 時不可出現 M4A 選項
+    assert window.quality_combo.findData("original") == -1 and window.mp3_quality_combo.isHidden()
+
+
+def test_mp4_with_m4a_as_default(window, qtbot):
+    from yt_media_tool.gui.settings_dialog import SettingsDialog
+    from yt_media_tool.storage.settings import BOTH_WITH_M4A
+
+    window.both_radio.setChecked(True)  # 原本已選 MP4＋MP3：改設定後也要更新
+    previous = dataclasses.replace(window.ctx.settings)
+    window.ctx.settings = dataclasses.replace(previous, default_format=BOTH_WITH_M4A).validated()
+    assert window.ctx.settings.default_format == BOTH_WITH_M4A
+    assert window.ctx.settings.default_formats() == [MediaFormat.MP4, MediaFormat.M4A]
+    window._apply_settings_to_ui(previous)
+    assert window.selected_targets()[1] == (MediaFormat.M4A, "original") and window.both_radio.text() == "MP4＋M4A"
+    dialog = SettingsDialog(window.ctx.settings, window)
+    qtbot.addWidget(dialog)
+    assert dialog.default_format.currentText().startswith("MP4＋M4A")
+
+
+def test_mp4_with_m4a_playlist_files_and_missing_formats(window, qtbot, tmp_path, monkeypatch):
+    """播放清單：兩種格式各有清單檔；已有 MP4 的只補下載 M4A。"""
+    window.both_radio.setChecked(True)
+    window.mp3_quality_combo.setCurrentIndex(window.mp3_quality_combo.findData("original"))
+    window.ctx.settings.playlist_subfolder = False
+    _history(window, "https://www.youtube.com/watch?v=vid00000001", MediaFormat.MP4, tmp_path / "x" / "影片 1.mp4")
+    shown = []
+    choose_all(monkeypatch, window, shown)
+    window.url_input.setPlainText("https://www.youtube.com/playlist?list=PLabcdefgh")
+    window.add_from_input()
+    qtbot.waitUntil(lambda: rows(window) > 0, timeout=5000)
+    assert shown[0][0].partial == {"https://www.youtube.com/watch?v=vid00000001": "已有 MP4"}
+    first = [t.media_format for t in window.ctx.queue.tasks() if t.url.endswith("vid00000001")]
+    assert first == [MediaFormat.M4A]
+    finish_queue(window, qtbot)
+    folder = Path(window.folder_edit.text())
+    qtbot.waitUntil(lambda: len(list(folder.glob("*.m3u8"))) == 2, timeout=5000)
+    assert all(any(mark in p.name for mark in ("（MP4）", "（M4A）")) for p in folder.glob("*.m3u8"))

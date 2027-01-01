@@ -26,8 +26,8 @@ from yt_media_tool.gui.safe_text import plain
 from yt_media_tool.mcp_server import launch_command
 
 from yt_media_tool.storage.settings import (
-    BOTH_FORMATS, MAX_AUTO_CHANNELS, MAX_CONCURRENT, MAX_RATE_LIMIT_MBPS, MIN_CONCURRENT, WARN_CONCURRENT,
-    AppSettings,
+    BOTH_FORMATS, BOTH_WITH_M4A, MAX_AUTO_CHANNELS, MAX_CONCURRENT, MAX_RATE_LIMIT_MBPS, MIN_CONCURRENT,
+    WARN_CONCURRENT, AppSettings,
 )
 
 RELATIVE_FOLDER_MESSAGE = ("請輸入完整的資料夾路徑（例如 D:\\影片），或按「瀏覽…」選擇。\n\n"
@@ -108,6 +108,7 @@ class SettingsDialog(QDialog):
         self.default_format.addItem("MP3 音訊", MediaFormat.MP3.value)
         self.default_format.addItem("M4A 原始音質（不轉檔）", MediaFormat.M4A.value)
         self.default_format.addItem("MP4＋MP3（兩種都下載）", BOTH_FORMATS)
+        self.default_format.addItem("MP4＋M4A（兩種都下載）", BOTH_WITH_M4A)
         self.default_format.setCurrentIndex(self.default_format.findData(settings.default_format))
         self.mp4_quality = QComboBox()
         for key, label in MP4_QUALITIES.items():
@@ -123,6 +124,10 @@ class SettingsDialog(QDialog):
         self.notify.setToolTip("程式不在前景時才會通知，切到其他視窗做事也會知道下載完成。")
         self.notify.setChecked(settings.notify_on_complete)
         self.keep_history = QCheckBox("保留下載歷史紀錄")
+        self.keep_history.setToolTip(
+            "取消勾選後，新的下載不再留下紀錄，因此不會提醒「已經下載過」，\n"
+            "再次加入播放清單時也無法分辨哪些歌已經下載；AI 助理查不到這些下載。\n"
+            "之前的紀錄會保留，要刪除請到「工具 → 下載歷史紀錄」。")
         self.keep_history.setChecked(settings.keep_history)
         self.embed_metadata = QCheckBox("寫入歌名、演出者與封面（以影片縮圖作為封面）")
         self.embed_metadata.setToolTip("在 MP3 / M4A / MP4 檔案中寫入歌名、演出者等資訊並嵌入封面\n"
@@ -268,6 +273,9 @@ class SettingsDialog(QDialog):
         self.add_channel_button.setEnabled(channel_resolver is not None)
         remove_channel = QPushButton("移除")
         remove_channel.clicked.connect(self._remove_channels)
+        remove_channel.setEnabled(False)
+        self.auto_channels.itemSelectionChanged.connect(
+            lambda: remove_channel.setEnabled(bool(self.auto_channels.selectedItems())))
         channel_buttons = QVBoxLayout()
         channel_buttons.addWidget(self.add_channel_button)
         channel_buttons.addWidget(remove_channel)

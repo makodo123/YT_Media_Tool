@@ -123,6 +123,7 @@ MIGRATIONS: list[tuple[int, list[str]]] = [
     ]),
 ]
 SCHEMA_VERSION = MIGRATIONS[-1][0]
+BUSY_TIMEOUT_MS = 10_000  # 資料庫正被其他程式使用時最多等待的時間
 
 _TASK_COLUMNS = (
     "url", "media_format", "quality", "output_dir", "status", "title", "sort_order",
@@ -168,9 +169,11 @@ class Database:
         if isinstance(self.path, Path):
             self.path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.RLock()
+        self._erase_all_pending = False  # 清除紀錄時資料庫正被讀取、還沒抹除完成：關閉程式時再試一次
         try:
             # isolation_level=None：交易由 transaction() 明確控制
-            self._conn = sqlite3.connect(str(path), check_same_thread=False, timeout=10, isolation_level=None)
+            self._conn = sqlite3.connect(str(path), check_same_thread=False, timeout=BUSY_TIMEOUT_MS / 1000,
+                                         isolation_level=None)
         except sqlite3.Error as exc:
             raise DatabaseError(f"無法開啟資料庫 {path}：{exc}") from exc
         self._conn.row_factory = sqlite3.Row
@@ -211,6 +214,8 @@ class Database:
 
     def close(self) -> None:
         with self._lock:
+            if self._erase_all_pending:
+                self._erase_deleted(None)
             self._conn.close()
 
     @property
@@ -461,16 +466,21 @@ class Database:
         ids 為 None 表示全部清除。只是善後：失敗（例如 AI 助理正在讀取）不影響已完成的刪除。"""
         if not isinstance(self.path, Path):
             return
-        try:
-            with self._lock:
+        with self._lock:
+            try:
+                self._conn.execute("PRAGMA busy_timeout = 300")  # 在主執行緒執行：不可讓視窗停住
                 if ids is None:
+                    self._erase_all_pending = True
                     self._conn.execute("VACUUM")  # 一併清掉舊版程式刪除時留下的內容
+                    self._erase_all_pending = False
                 self._conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()
-        except sqlite3.Error:
-            log.warning("無法清除資料庫中已刪除的內容", exc_info=True)
+            except sqlite3.Error:
+                log.warning("無法清除資料庫中已刪除的內容", exc_info=True)
+            finally:
+                self._conn.execute(f"PRAGMA busy_timeout = {BUSY_TIMEOUT_MS}")
         for backup in self.path.parent.glob(f"{self.path.name}.v*-backup"):
             try:
-                conn = sqlite3.connect(str(backup), timeout=5, isolation_level=None)
+                conn = sqlite3.connect(str(backup), timeout=0.3, isolation_level=None)
                 try:
                     conn.execute("PRAGMA secure_delete = ON")
                     if ids is None:

@@ -273,7 +273,10 @@ class HistoryDialog(QDialog):
             self.build_context_menu(index.row()).exec(self.table.viewport().mapToGlobal(pos))
 
     def _clear(self) -> None:
-        if QMessageBox.question(self, "清除歷史紀錄", "確定要清除所有下載歷史紀錄嗎？（不會刪除已下載的檔案）") \
+        if QMessageBox.question(self, "清除全部紀錄",
+                                "確定要清除全部的下載歷史紀錄嗎？清除後無法復原。\n\n不會刪除已下載的檔案；"
+                                "但之後再貼上這些影片時，程式不會再提醒「已經下載過」。") \
                 == QMessageBox.StandardButton.Yes:
             self._db.clear_history()
             self.reload()
+            self._show_result("已清除全部紀錄")

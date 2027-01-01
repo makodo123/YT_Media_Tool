@@ -27,14 +27,16 @@ from yt_media_tool.core.download_index import DownloadedIndex
 from yt_media_tool.core.downloader import PlaylistEntry, PlaylistInfo
 from yt_media_tool.core.local_convert import is_media_file
 from yt_media_tool.core.playlist_files import PlaylistFileStore, same_folder
-from yt_media_tool.core.saved_playlists import SavedPlaylist, SavedPlaylistStore, available_ids
+from yt_media_tool.core.saved_playlists import (
+    UNAVAILABLE_TITLES, SavedPlaylist, SavedPlaylistStore, available_ids,
+)
 from yt_media_tool.core.title_cleanup import clean_playlist_title, clean_title
 from yt_media_tool.core.errors import explain_error
 from yt_media_tool.core.queue_manager import (
     QUEUE_STATE, TASK_ADDED, TASK_FINISHED, TASK_PROGRESS, TASK_REMOVED, TASK_UPDATED, TaskSpec,
 )
 from yt_media_tool.core.task_models import (
-    DownloadTask, MediaFormat, TaskStatus, format_speed, parse_clock, quality_options,
+    M4A_ORIGINAL, DownloadTask, MediaFormat, TaskStatus, format_speed, parse_clock, quality_options,
 )
 from yt_media_tool import mcp_server
 from yt_media_tool.core.url_parser import ParsedUrl, UrlKind, parse_urls
@@ -50,7 +52,7 @@ from yt_media_tool.gui import update_dialog
 from yt_media_tool.gui.settings_dialog import MAX_AUTO_DOWNLOADS, RELATIVE_FOLDER_MESSAGE, SettingsDialog
 from yt_media_tool.gui.update_dialog import UpdateDialog, UpdateView
 from yt_media_tool.gui.workers import BackgroundJob
-from yt_media_tool.storage.settings import BOTH_FORMATS, AppSettings
+from yt_media_tool.storage.settings import BOTH_FORMATS, BOTH_WITH_M4A, AppSettings
 from yt_media_tool.utils.paths import replace_path_prefix, sanitize_filename
 from yt_media_tool.utils import paths, system_open
 
@@ -327,7 +329,8 @@ class MainWindow(QMainWindow):
                                   "檔案通常比 320 kbps 的 MP3 小。\n"
                                   "手機、電腦與多數播放器都能播放；少數較舊的車用音響可能不支援，這時請選 MP3。")
         self.both_radio = QRadioButton("MP4＋MP3")
-        self.both_radio.setToolTip("同一部影片同時下載 MP4 影片和 MP3 音樂，會排成兩筆任務。")
+        self.both_radio.setToolTip("同一部影片同時下載影片和音樂，會排成兩筆任務。\n"
+                                   "音樂要保留原始音質時，在右邊的音質選單選「M4A 原音」。")
         self.format_group = QButtonGroup(self)
         self.format_group.addButton(self.mp4_radio)
         self.format_group.addButton(self.mp3_radio)
@@ -336,8 +339,11 @@ class MainWindow(QMainWindow):
         self.format_group.buttonToggled.connect(self._on_format_toggled)
         self.quality_combo = QComboBox()
         self.quality_combo.setMinimumWidth(150)
-        self.mp3_quality_combo = QComboBox()  # 只在選「MP4＋MP3」時顯示；quality_combo 此時為 MP4 的解析度
-        self.mp3_quality_combo.setAccessibleName("MP3 品質")
+        # 只在選「MP4＋MP3」時顯示（可改選 M4A 原音）；quality_combo 此時為 MP4 的解析度
+        self.mp3_quality_combo = QComboBox()
+        self.mp3_quality_combo.setAccessibleName("音樂的格式與品質")
+        self.mp3_quality_combo.currentIndexChanged.connect(
+            lambda: self.both_radio.setText(f"MP4＋{self._audio_format_of_both().label}"))
         self.mp3_quality_combo.setMinimumWidth(105)  # 「320 kbps」完整顯示
         self.mp3_quality_combo.setVisible(False)
         self.subtitles_check = QCheckBox("下載字幕")
@@ -458,11 +464,14 @@ class MainWindow(QMainWindow):
 
     def _select_format(self, value: str) -> None:
         {MediaFormat.MP3.value: self.mp3_radio, MediaFormat.M4A.value: self.m4a_radio,
-         BOTH_FORMATS: self.both_radio}.get(value, self.mp4_radio).setChecked(True)
+         BOTH_FORMATS: self.both_radio, BOTH_WITH_M4A: self.both_radio}.get(value, self.mp4_radio).setChecked(True)
+
+    def _audio_format_of_both(self) -> MediaFormat:
+        return MediaFormat.M4A if self.mp3_quality_combo.currentData() == M4A_ORIGINAL else MediaFormat.MP3
 
     def selected_formats(self) -> list[MediaFormat]:
         if self.both_radio.isChecked():
-            return [MediaFormat.MP4, MediaFormat.MP3]
+            return [MediaFormat.MP4, self._audio_format_of_both()]
         if self.m4a_radio.isChecked():
             return [MediaFormat.M4A]
         return [MediaFormat.MP3 if self.mp3_radio.isChecked() else MediaFormat.MP4]
@@ -481,16 +490,27 @@ class MainWindow(QMainWindow):
             self._refresh_quality_combo()
 
     def _refresh_quality_combo(self) -> None:
-        formats = self.selected_formats()
-        self.subtitles_check.setVisible(MediaFormat.MP4 in formats)
-        self.mp3_quality_combo.setVisible(len(formats) > 1)
-        for fmt, combo in zip(formats, (self.quality_combo, self.mp3_quality_combo), strict=False):
-            combo.clear()
-            for key, label in quality_options(fmt).items():
-                combo.addItem(label, key)
-            combo.setCurrentIndex(max(0, combo.findData(self.ctx.settings.default_quality_for(fmt))))
-            combo.setEnabled(combo.count() > 1)  # M4A 只有原始音質，沒有可選的項目
-            combo.setToolTip(QUALITY_TOOLTIPS[fmt])
+        settings = self.ctx.settings
+        fmt, both = self.selected_formats()[0], self.both_radio.isChecked()
+        self.subtitles_check.setVisible(fmt is MediaFormat.MP4)
+        self.mp3_quality_combo.setVisible(both)
+        self._fill_quality(self.quality_combo, quality_options(fmt), settings.default_quality_for(fmt))
+        self.quality_combo.setToolTip(QUALITY_TOOLTIPS[fmt])
+        if both:
+            default = (M4A_ORIGINAL if settings.default_format == BOTH_WITH_M4A
+                       else settings.default_quality_for(MediaFormat.MP3))
+            self._fill_quality(self.mp3_quality_combo,
+                               {**quality_options(MediaFormat.MP3), M4A_ORIGINAL: "M4A 原音"}, default)
+            self.mp3_quality_combo.setToolTip(
+                "音樂的格式與品質：MP3 的位元率，或「M4A 原音」（保留 YouTube 的原始音訊，不重新壓縮）。")
+
+    @staticmethod
+    def _fill_quality(combo: QComboBox, options: dict[str, str], default: str) -> None:
+        combo.clear()
+        for key, label in options.items():
+            combo.addItem(label, key)
+        combo.setCurrentIndex(max(0, combo.findData(default)))
+        combo.setEnabled(combo.count() > 1)  # 只下載 M4A 時只有原始音質，沒有可選的項目
 
     def open_settings(self) -> None:
         dialog = SettingsDialog(self.ctx.settings, self, channel_resolver=self.ctx.downloader.resolve_channel)
@@ -1194,7 +1214,7 @@ class MainWindow(QMainWindow):
                 only_remember = not any(chosen)  # 沒有勾選任何影片：按的是「只記住清單」
                 for group, urls in zip(groups, chosen, strict=True):
                     if not urls:
-                        if only_remember or group.downloaded.keys() >= set(group.all_urls()):
+                        if only_remember or group.all_downloaded():
                             remembered += self._remember_without_download(group, output_dir, targets)
                         continue
                     folder = self._playlist_folder(output_dir, group, urls)
@@ -1214,7 +1234,7 @@ class MainWindow(QMainWindow):
     def _fill_group(self, group: PlaylistGroup, targets: Targets, index: DownloadedIndex) -> None:
         """填入選歌視窗要顯示的預計檔名，以及每部影片已下載過哪些格式。"""
         group.names = {e.url: self.planned_name(e, targets[0][0]) for e in group.entries
-                       if e.title != PASTED_VIDEO_TITLE}
+                       if e.title != PASTED_VIDEO_TITLE and e.title not in UNAVAILABLE_TITLES}
         group.files = {fmt.value: {} for fmt, _ in targets}
         for url in group.all_urls():
             for fmt, _ in targets:

@@ -1,4 +1,5 @@
 import sqlite3
+import time
 from pathlib import Path
 
 import pytest
@@ -479,16 +480,18 @@ def test_deleted_history_rows_are_erased_but_others_kept(tmp_path, monkeypatch):
 def test_history_is_cleared_even_while_ai_assistant_reads(tmp_path, monkeypatch):
     """AI 助理（另一個程序）正在讀取時無法壓縮檔案：刪除仍要成功，不可出錯。"""
     database, _ids = _upgraded_with_secret(tmp_path, monkeypatch)
-    database._conn.execute("PRAGMA busy_timeout = 50")
     reader = sqlite3.connect(tmp_path / "a.sqlite3", isolation_level=None)
     try:
         reader.execute("BEGIN")
         reader.execute("SELECT COUNT(*) FROM download_history").fetchone()
+        started = time.monotonic()
         database.clear_history()
+        assert time.monotonic() - started < 3  # 視窗不可停住（以前最多等 10 秒）
         assert database.list_history() == []
     finally:
         reader.close()
         database.close()
+    assert _files_containing(tmp_path, "秘密影片") == []  # 關閉程式時補做
 
 
 def test_damaged_history_rows_are_readable(db):
