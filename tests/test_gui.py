@@ -2898,7 +2898,7 @@ def test_format_row_fits_small_laptop_screens(window, qtbot):
     window.both_radio.setChecked(True)
     qtbot.waitUntil(window.mp3_quality_combo.isVisible, timeout=2000)
     width = window.centralWidget().minimumSizeHint().width()
-    print(f"::notice title=主視窗最小寬度::{width}（上限 890，字型 {window.fontInfo().family()}）")
+    print(f"\n::notice title=主視窗最小寬度::{width}（上限 890，字型 {window.fontInfo().family()}）")
     assert width <= 890
     for combo in (window.quality_combo, window.mp3_quality_combo):
         longest = max(combo.fontMetrics().horizontalAdvance(combo.itemText(i)) for i in range(combo.count()))
