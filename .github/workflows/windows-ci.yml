@@ -55,6 +55,12 @@ jobs:
           TEMP: ${{ runner.temp }}  # 測試會大量寫入資料庫：使用主機上較快的磁碟
           TMP: ${{ runner.temp }}
 
+      # 上面的測試不使用實體螢幕（offscreen），字型與使用者看到的不同：版面寬度要以真正的 Windows 畫面確認
+      - name: 以 Windows 字型檢查版面
+        run: .venv\Scripts\python.exe -m pytest -s -q tests/test_gui.py -k "fits_small" --junitxml=test-results.xml
+        env:
+          QT_QPA_PLATFORM: windows
+
       - name: 將失敗測試轉為註解
         if: failure()
         run: .venv\Scripts\python.exe scripts/junit_annotations.py test-results.xml

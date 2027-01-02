@@ -2887,10 +2887,14 @@ def test_mp4_with_m4a_playlist_files_and_missing_formats(window, qtbot, tmp_path
 
 
 def test_format_row_fits_small_laptop_screens(window, qtbot):
-    """1366×768 螢幕放大 150% 時只有約 911 寬：格式選項最多的時候也要放得下，且選單文字不可被截斷。"""
+    """1366×768 螢幕放大 150% 時只有約 911 寬：格式選項最多的時候也要放得下，且選單文字不可被截斷。
+
+    CI 另外以真正的 Windows 字型執行（windows-ci.yml「以 Windows 字型檢查版面」），與 offscreen 量到的寬度不同。"""
     window.both_radio.setChecked(True)
     qtbot.waitUntil(window.mp3_quality_combo.isVisible, timeout=2000)
-    assert window.centralWidget().minimumSizeHint().width() <= 880
+    width = window.centralWidget().minimumSizeHint().width()
+    print(f"::notice title=主視窗最小寬度::{width}（上限 890，字型 {window.fontInfo().family()}）")
+    assert width <= 890
     for combo in (window.quality_combo, window.mp3_quality_combo):
         longest = max(combo.fontMetrics().horizontalAdvance(combo.itemText(i)) for i in range(combo.count()))
-        assert combo.minimumWidth() >= longest + 28, combo.accessibleName()  # 28：左右留白與下拉箭頭
+        assert combo.width() >= longest + 36, combo.accessibleName()  # 36：左右留白與下拉箭頭

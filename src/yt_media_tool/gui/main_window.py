@@ -67,6 +67,7 @@ QUALITY_TOOLTIPS = {
 Targets = list[tuple[MediaFormat, str]]  # 要下載的格式與品質；選「MP4＋MP3」時有兩項
 
 QWIDGETSIZE_MAX = 16777215  # Qt 的「不限制大小」
+COMBO_PADDING = 38  # 下拉選單文字左右的留白與箭頭
 COMPACT_HEIGHT = 620  # 視窗高度低於這個值時，縮小網址框與詳細資訊欄，把空間讓給下載佇列
 MAX_PLAYLIST_ITEMS = 500
 PLAYLIST_RETRY_MS = 5000  # 播放清單檔寫入失敗後多久重寫一次
@@ -341,10 +342,8 @@ class MainWindow(QMainWindow):
         self.format_group.addButton(self.both_m4a_radio)
         self.format_group.buttonToggled.connect(self._on_format_toggled)
         self.quality_combo = QComboBox()
-        self.quality_combo.setMinimumWidth(135)  # 「最高可用解析度」完整顯示
         self.mp3_quality_combo = QComboBox()  # 只在選「MP4＋MP3」時顯示；quality_combo 此時為 MP4 的解析度
         self.mp3_quality_combo.setAccessibleName("MP3 品質")
-        self.mp3_quality_combo.setMinimumWidth(96)  # 「320 kbps」完整顯示
         self.mp3_quality_combo.setVisible(False)
         self.subtitles_check = QCheckBox("下載字幕")
         self.subtitles_check.setToolTip("MP4 一併下載字幕，存成與影片同名的 .srt 檔（播放器會自動載入）。\n"
@@ -373,13 +372,13 @@ class MainWindow(QMainWindow):
         fmt_layout.addWidget(QLabel("品質："))
         fmt_layout.addWidget(self.quality_combo)
         fmt_layout.addWidget(self.mp3_quality_combo)
-        fmt_layout.addSpacing(4)
-        fmt_layout.addWidget(self.subtitles_check)
         fmt_layout.addStretch(1)
         folder_layout.addWidget(QLabel("儲存至："))
         folder_layout.addWidget(self.folder_edit, 1)
         folder_layout.addWidget(browse)
         folder_layout.addSpacing(8)
+        folder_layout.addWidget(self.subtitles_check)  # 放在格式列時，小筆電的螢幕寬度不夠
+        folder_layout.addSpacing(4)
         folder_layout.addWidget(self.add_button)
         root.addWidget(fmt_group)
 
@@ -509,6 +508,10 @@ class MainWindow(QMainWindow):
         for key, label in options.items():
             combo.addItem(label, key)
         combo.setCurrentIndex(max(0, combo.findData(default)))
+        # 寬度依選項文字與實際字型決定（Windows 的字型較寬）；樣式表的留白與箭頭 Qt 沒有完全算入，會截斷文字
+        combo.ensurePolished()
+        longest = max(combo.fontMetrics().horizontalAdvance(label) for label in options.values())
+        combo.setMinimumWidth(longest + COMBO_PADDING)
         combo.setEnabled(combo.count() > 1)  # 只下載 M4A 時只有原始音質，沒有可選的項目
 
     def open_settings(self) -> None:
