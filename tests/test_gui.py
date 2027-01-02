@@ -4,6 +4,7 @@ from itertools import pairwise
 from pathlib import Path
 
 import dataclasses
+import os
 import pytest
 
 pytest.importorskip("PySide6")
@@ -2889,7 +2890,11 @@ def test_mp4_with_m4a_playlist_files_and_missing_formats(window, qtbot, tmp_path
 def test_format_row_fits_small_laptop_screens(window, qtbot):
     """1366×768 螢幕放大 150% 時只有約 911 寬：格式選項最多的時候也要放得下，且選單文字不可被截斷。
 
-    CI 另外以真正的 Windows 字型執行（windows-ci.yml「以 Windows 字型檢查版面」），與 offscreen 量到的寬度不同。"""
+    Windows 的 offscreen 沒有載入任何字型，量到的寬度沒有意義：CI 另外以真正的 Windows 字型執行
+    （windows-ci.yml「以 Windows 字型檢查版面」），那一步不可略過。"""
+    if not window.fontInfo().family():
+        assert os.environ.get("QT_QPA_PLATFORM") == "offscreen", "應該要有字型"
+        pytest.skip("這個環境沒有字型，由 CI 的「以 Windows 字型檢查版面」檢查")
     window.both_radio.setChecked(True)
     qtbot.waitUntil(window.mp3_quality_combo.isVisible, timeout=2000)
     width = window.centralWidget().minimumSizeHint().width()
