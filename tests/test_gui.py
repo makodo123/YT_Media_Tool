@@ -2831,16 +2831,14 @@ def test_remove_channel_needs_a_selection(window, qtbot):
 # ---- MP4＋M4A 同時下載 ----
 def test_mp4_with_m4a(window, qtbot, tmp_path):
     window.both_radio.setChecked(True)
-    assert window.both_radio.text() == "MP4＋MP3" and window.mp3_quality_combo.currentData() == "192"
-    window.mp3_quality_combo.setCurrentIndex(window.mp3_quality_combo.findData("original"))
-    assert window.both_radio.text() == "MP4＋M4A"
+    assert window.mp3_quality_combo.isVisible() and window.mp3_quality_combo.findData("original") == -1
+    window.both_m4a_radio.setChecked(True)
+    assert window.mp3_quality_combo.isHidden() and window.subtitles_check.isVisible()  # 只需要選影片的解析度
     assert window.selected_targets() == [(MediaFormat.MP4, "1080"), (MediaFormat.M4A, "original")]
     window.url_input.setPlainText(VIDEO_A)
     window.add_from_input()
     assert [(t.media_format, t.quality) for t in window.ctx.queue.tasks()] == [
         (MediaFormat.MP4, "1080"), (MediaFormat.M4A, "original")]
-    window.mp3_radio.setChecked(True)  # 只下載 MP3 時不可出現 M4A 選項
-    assert window.quality_combo.findData("original") == -1 and window.mp3_quality_combo.isHidden()
 
 
 def test_mp4_with_m4a_as_default(window, qtbot):
@@ -2853,7 +2851,7 @@ def test_mp4_with_m4a_as_default(window, qtbot):
     assert window.ctx.settings.default_format == BOTH_WITH_M4A
     assert window.ctx.settings.default_formats() == [MediaFormat.MP4, MediaFormat.M4A]
     window._apply_settings_to_ui(previous)
-    assert window.selected_targets()[1] == (MediaFormat.M4A, "original") and window.both_radio.text() == "MP4＋M4A"
+    assert window.selected_targets()[1] == (MediaFormat.M4A, "original") and window.both_m4a_radio.isChecked()
     dialog = SettingsDialog(window.ctx.settings, window)
     qtbot.addWidget(dialog)
     assert dialog.default_format.currentText().startswith("MP4＋M4A")
@@ -2861,8 +2859,7 @@ def test_mp4_with_m4a_as_default(window, qtbot):
 
 def test_mp4_with_m4a_playlist_files_and_missing_formats(window, qtbot, tmp_path, monkeypatch):
     """播放清單：兩種格式各有清單檔；已有 MP4 的只補下載 M4A。"""
-    window.both_radio.setChecked(True)
-    window.mp3_quality_combo.setCurrentIndex(window.mp3_quality_combo.findData("original"))
+    window.both_m4a_radio.setChecked(True)
     window.ctx.settings.playlist_subfolder = False
     folder = Path(window.folder_edit.text())
     _history(window, "https://www.youtube.com/watch?v=vid00000001", MediaFormat.MP4, folder / "影片 1.mp4")
@@ -2887,3 +2884,13 @@ def test_mp4_with_m4a_playlist_files_and_missing_formats(window, qtbot, tmp_path
     qtbot.waitUntil(lambda: len(songs("MP4")) == 2 and len(songs("M4A")) == 2, timeout=20000)
     assert songs("MP4") == ["video-1.mp4", "影片 1.mp4"]  # 依清單順序，包含之前已下載的那一首
     assert songs("M4A") == ["video-2.m4a", "video-3.m4a"]
+
+
+def test_format_row_fits_small_laptop_screens(window, qtbot):
+    """1366×768 螢幕放大 150% 時只有約 911 寬：格式選項最多的時候也要放得下，且選單文字不可被截斷。"""
+    window.both_radio.setChecked(True)
+    qtbot.waitUntil(window.mp3_quality_combo.isVisible, timeout=2000)
+    assert window.centralWidget().minimumSizeHint().width() <= 880
+    for combo in (window.quality_combo, window.mp3_quality_combo):
+        longest = max(combo.fontMetrics().horizontalAdvance(combo.itemText(i)) for i in range(combo.count()))
+        assert combo.minimumWidth() >= longest + 28, combo.accessibleName()  # 28：左右留白與下拉箭頭
